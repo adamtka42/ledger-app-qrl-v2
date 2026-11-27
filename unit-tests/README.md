@@ -25,6 +25,12 @@ and run tests with
 CTEST_OUTPUT_ON_FAILURE=1 make -C build test
 ```
 
+`test_access_list` validates nested access-list RLP, exact QRVM address/key lengths,
+empty and duplicate entries, all APDU split points for small vectors, and large
+lists near the existing 64 KiB transaction cap. Invalid lists must fail for all
+chunk sizes; parser reset clears the nested state and counters. The transaction
+review test also checks all 12 rows with transferFrom, an access list, nonce and hash.
+
 `test_validate_transaction` exercises the real transaction approval callback
 with mocked signing and verification. It checks request/state guards, full
 context erasure on rejection or failure, and export only after successful
@@ -72,3 +78,7 @@ Just execute in `unit-tests` folder
 ```
 
 it will output `coverage.total` and `coverage/` folder with HTML details (in `coverage/index.html`).
+
+Access-list device tests are in `tests/test_access_list_cmd.py`; native cases run
+without an issuer, while token cases use `--token-metadata-test-key`. All tests
+compare existing snapshots unless explicitly run with `--golden_run`.

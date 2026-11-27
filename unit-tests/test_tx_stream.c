@@ -591,8 +591,10 @@ static void test_large_data_sets_flag_only(void **state) {
 
 static void test_nonempty_access_list_sets_flag(void **state) {
     (void) state;
-    // access_list = [ [ to, [] ] ] encoded by hand: c3 c2 80 c0
-    static const uint8_t access_list[] = {0xc3, 0xc2, 0x80, 0xc0};
+    // access_list = [[64-byte address, []]], independently encoded.
+    uint8_t access_list[71] = {0xf8, 0x45, 0xf8, 0x43, 0xb8, 0x40};
+    memcpy(access_list + 6, TO_64B, ADDRESS_LENGTH);
+    access_list[70] = 0xc0;
     ctx_t c;
     size_t n = build_tx(g_tx,
                         sizeof(g_tx),
@@ -609,10 +611,12 @@ static void test_nonempty_access_list_sets_flag(void **state) {
         assert_int_equal(feed_chunked(&c, g_tx, n, CHUNK_SIZES[ci]), TX_STREAM_FINISHED);
         assert_false(c.tx.has_data);
         assert_true(c.tx.has_access_list);
+        assert_int_equal(c.tx.access_list_addresses, 1);
+        assert_int_equal(c.tx.access_list_storage_keys, 0);
         assert_int_equal(c.tx.descriptor_len, 3);
     }
 
-    // a large access_list is skipped without being stored
+    // Opaque lists of scalars are not valid access lists, including in blind mode.
     static uint8_t big[700];
     size_t h = 0;
     big[h++] = 0xf9;
@@ -621,8 +625,7 @@ static void test_nonempty_access_list_sets_flag(void **state) {
     memset(big + h, 0x80, 600);  // 600 empty strings
     n = build_tx(g_tx, sizeof(g_tx), TO_64B, 64, VALUE_0_01, 7, NULL, 0, big, h + 600);
     tx_stream_init(&c.s, &c.tx);
-    assert_int_equal(feed_chunked(&c, g_tx, n, 255), TX_STREAM_FINISHED);
-    assert_true(c.tx.has_access_list);
+    assert_int_equal(feed_chunked(&c, g_tx, n, 255), TX_STREAM_ERROR);
 }
 
 static void test_short_data(void **state) {

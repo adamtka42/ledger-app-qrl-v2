@@ -106,6 +106,76 @@ static bool rlp_header_decode(const uint8_t *hdr,
     return true;
 }
 
+/* Each counted item consumes at least a 32-byte key and its one-byte header.
+ * The transaction cap bounds both counters without an arbitrary entry limit. */
+_Static_assert(TX_MAX_TOTAL_LEN / (TX_ACCESS_LIST_KEY_LEN + 1) <= UINT16_MAX,
+               "access-list counters must fit the maximum transaction size");
+
+/** Validate nested access-list RLP without retaining addresses or storage keys. */
+static bool access_list_feed(tx_stream_t *s, zond_tx_t *tx, const uint8_t *src, uint32_t n) {
+    tx_access_list_stream_t *al = &s->access_list;
+    uint32_t pos = s->field_pos;
+    uint32_t i = 0;
+    while (i < n) {
+        if (al->remaining != 0) {
+            const uint32_t take = al->remaining < n - i ? al->remaining : n - i;
+            i += take;
+            pos += take;
+            al->remaining -= take;
+            if (al->remaining == 0) {
+                if (al->field == TX_AL_ADDRESS)
+                    al->field = TX_AL_KEYS;
+                else
+                    al->field = pos == al->entry_end ? TX_AL_ENTRY : TX_AL_KEY;
+            }
+            continue;
+        }
+
+        // A nested header may never consume bytes from the next tuple or field.
+        const uint32_t end = al->field == TX_AL_ENTRY ? s->field_len : al->entry_end;
+        if (pos >= end) return false;
+        al->hdr[al->hdr_len++] = src[i++];
+        pos++;
+        if (al->hdr_need == 0) {
+            al->hdr_need = rlp_header_need(al->hdr[0]);
+            if (al->hdr_need == 0) return false;
+        }
+        if (al->hdr_len < al->hdr_need) continue;
+
+        bool is_list, single;
+        uint32_t len;
+        if (!rlp_header_decode(al->hdr, al->hdr_len, &is_list, &single, &len) || len > end - pos)
+            return false;
+        switch (al->field) {
+            case TX_AL_ENTRY:
+                if (!is_list || len == 0) return false;
+                al->entry_end = pos + len;
+                al->field = TX_AL_ADDRESS;
+                break;
+            case TX_AL_ADDRESS:
+                if (is_list || len != ADDRESS_LENGTH) return false;
+                tx->access_list_addresses++;
+                al->remaining = len;
+                break;
+            case TX_AL_KEYS:
+                // Exactly two tuple items: the key list closes the tuple.
+                if (!is_list || len != al->entry_end - pos) return false;
+                al->field = len == 0 ? TX_AL_ENTRY : TX_AL_KEY;
+                break;
+            case TX_AL_KEY:
+                if (is_list || len != TX_ACCESS_LIST_KEY_LEN) return false;
+                tx->access_list_storage_keys++;
+                al->remaining = len;
+                break;
+            default:
+                return false;
+        }
+        al->hdr_len = 0;
+        al->hdr_need = 0;
+    }
+    return true;
+}
+
 /**
  * Validate the header of the field about to be received and switch the
  * parser to payload mode (per-field rules: doc/TRANSACTION.md).
@@ -173,7 +243,7 @@ static bool field_begin(tx_stream_t *s, zond_tx_t *tx, bool is_list, uint32_t le
  * for the fixed-size fields. The first payload byte carries the canonical
  * encoding checks that need to look at the content.
  */
-static bool field_store(const tx_stream_t *s, zond_tx_t *tx, const uint8_t *src, uint32_t n) {
+static bool field_store(tx_stream_t *s, zond_tx_t *tx, const uint8_t *src, uint32_t n) {
     uint32_t pos = s->field_pos;
 
     if (pos == 0 && n > 0) {
@@ -218,8 +288,10 @@ static bool field_store(const tx_stream_t *s, zond_tx_t *tx, const uint8_t *src,
                 memcpy(tx->data + pos, src, retained);
             }
             break;
+        case TX_F_ACCESS_LIST:
+            return access_list_feed(s, tx, src, n);
         default:
-            // TX_F_ACCESS_LIST and TX_F_EXTRA_PARAMS: hashed by the caller.
+            // TX_F_EXTRA_PARAMS: hashed by the caller.
             break;
     }
     return true;
@@ -235,7 +307,11 @@ static bool field_end(tx_stream_t *s, zond_tx_t *tx) {
     switch (s->field) {
         case TX_F_LIST:
         case TX_F_DATA:
+            break;
         case TX_F_ACCESS_LIST:
+            if (s->access_list.field != TX_AL_ENTRY || s->access_list.hdr_len != 0 ||
+                s->access_list.remaining != 0)
+                return false;
             break;
         case TX_F_CHAIN_ID:
             tx->chain_id_len = len8;

@@ -85,7 +85,8 @@ def test_unsupported_token_call_needs_blind_signing(backend, token_issuer, mutat
     with pytest.raises(ExceptionRAPDU) as exc:
         with client.sign_tx(PATH, preimage(bytes(data), **kwargs), token_metadata=make_test_metadata()):
             pass
-    assert exc.value.status == Errors.SW_DENY
+    expected = Errors.SW_TX_PARSING_FAIL if mutation == "access_list" else Errors.SW_DENY
+    assert exc.value.status == expected
 
 
 def test_token_metadata_does_not_survive_new_session(backend, token_issuer):

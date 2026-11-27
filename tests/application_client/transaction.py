@@ -3,6 +3,7 @@
 Access lists are supplied as already encoded RLP lists so device tests can also
 exercise malformed input. This builder does not validate transaction semantics.
 """
+from typing import Sequence, Tuple
 
 
 def rlp_length_prefix(base: int, length: int) -> bytes:
@@ -20,6 +21,22 @@ def rlp_encode_bytes(value: bytes) -> bytes:
 
 def rlp_encode_uint(value: int) -> bytes:
     return rlp_encode_bytes(value.to_bytes((value.bit_length() + 7) // 8, "big"))
+
+
+def rlp_encode_list(items: Sequence[bytes]) -> bytes:
+    payload = b"".join(items)
+    return rlp_length_prefix(0xc0, len(payload)) + payload
+
+
+def encode_access_list(entries: Sequence[Tuple[bytes, Sequence[bytes]]]) -> bytes:
+    """Encode QRVM addresses (64 bytes) and storage hashes (32 bytes), counting duplicates."""
+    encoded = []
+    for address, storage_keys in entries:
+        if len(address) != 64 or any(len(key) != 32 for key in storage_keys):
+            raise ValueError("Access lists require 64-byte addresses and 32-byte storage keys")
+        keys = rlp_encode_list([rlp_encode_bytes(key) for key in storage_keys])
+        encoded.append(rlp_encode_list([rlp_encode_bytes(address), keys]))
+    return rlp_encode_list(encoded)
 
 
 def build_transaction_preimage(*, chain_id: int, nonce: int, gas_tip_cap: int,
