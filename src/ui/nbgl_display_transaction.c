@@ -52,11 +52,12 @@ static char g_nonce[21];
 static char g_gas_limit[21];
 static char g_gas_tip_cap[TX_FORMAT_MAX_AMOUNT_LEN + 5];
 static char g_tx_hash[65];
+static char g_access_list[48];
 
 // Maximum review fields: Sign with (transferFrom only), From/Owner, Amount/Spending limit,
 // To/Spender or Operation, Token contract, Chain ID, Gas limit, Priority fee / gas,
-// Max fees, Nonce, Transaction hash.
-enum { MAX_REVIEW_PAIRS = 11 };
+// Max fees, Access list, Nonce, Transaction hash.
+enum { MAX_REVIEW_PAIRS = 12 };
 static nbgl_contentTagValue_t pairs[MAX_REVIEW_PAIRS];
 static nbgl_contentTagValueList_t pairList;
 
@@ -309,6 +310,16 @@ int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx) {
     ADD_PAIR("Gas limit", g_gas_limit);
     ADD_PAIR("Priority fee / gas", g_gas_tip_cap);
     ADD_PAIR("Max fees", g_max_fees);
+    if (tx->has_access_list) {
+        snprintf(g_access_list,
+                 sizeof(g_access_list),
+                 "%u %s\n%u storage key%s",
+                 (unsigned) tx->access_list_addresses,
+                 tx->access_list_addresses == 1 ? "entry" : "entries",
+                 (unsigned) tx->access_list_storage_keys,
+                 tx->access_list_storage_keys == 1 ? "" : "s");
+        ADD_PAIR("Access list", g_access_list);
+    }
     if (N_storage.display_nonce) {
         if (!uint8_array_to_decimal(tx->nonce, tx->nonce_len, g_nonce, sizeof(g_nonce)))
             return abort_display(SW_DISPLAY_AMOUNT_FAIL);

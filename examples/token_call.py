@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 from application_client.token_metadata import DOMAIN, metadata_body, transfer_calldata, approval_calldata
 from application_client.token_metadata import transfer_from_calldata
 
-from application_client.transaction import build_transaction_preimage
+from application_client.transaction import build_transaction_preimage, encode_access_list
 
 
 def address(text):
@@ -27,6 +27,21 @@ def address(text):
     if len(raw) != 64:
         raise ValueError("Expected a 64-byte QRL address")
     return raw
+
+
+def load_access_list(path):
+    entries = json.loads(path.read_text())
+    if not isinstance(entries, list):
+        raise ValueError("Access list JSON must be a list of address/storageKeys objects")
+    decoded = []
+    for entry in entries:
+        if (not isinstance(entry, dict) or not isinstance(entry.get("address"), str)
+                or not isinstance(entry.get("storageKeys"), list)
+                or any(not isinstance(key, str) for key in entry["storageKeys"])):
+            raise ValueError("Each access-list entry requires address and storageKeys")
+        decoded.append((address(entry["address"]),
+                        [bytes.fromhex(key.removeprefix("0x")) for key in entry["storageKeys"]]))
+    return encode_access_list(decoded)
 
 
 def main():
@@ -37,6 +52,7 @@ def main():
     issuer.add_argument("--issuer-key", type=Path, help="Issuer P-256 private PEM (kept off-device)")
     parser.add_argument("--chain-id", type=int, default=1)
     parser.add_argument("--nonce", type=int, default=0)
+    parser.add_argument("--access-list", type=Path, help="Optional JSON address/storageKeys list")
     parser.add_argument("--contract", default="Q" + "22" * 64)
     parser.add_argument("--operation", choices=("transfer", "transferFrom", "approve"), default="transfer")
     parser.add_argument("--recipient", help="Token recipient, for transfer or transferFrom")
@@ -70,7 +86,8 @@ def main():
     metadata = body + signature
     tx = build_transaction_preimage(chain_id=args.chain_id, nonce=args.nonce, gas_tip_cap=0,
                                      gas_fee_cap=2_550_000_000, gas=120_000, to=contract,
-                                     value=0, data=calldata)
+                                     value=0, data=calldata,
+                                     access_list=load_access_list(args.access_list) if args.access_list else b"\xc0")
     print(f"Operation: {args.operation}; token: {args.symbol}; raw units: {units}; decimals: {args.decimals}")
     target_label = "Spender" if args.operation == "approve" else "Recipient"
     print(f"Contract: {args.contract}\n{target_label}: {target_text}\nChain ID: {args.chain_id}")

@@ -76,7 +76,7 @@ static int receive_tx_part(buffer_t *cdata, uint8_t p1) {
     size_t chunk_len = cdata->size - cdata->offset;
 
     // Every raw byte is part of the sighash preimage: the type byte, the
-    // RLP headers and the `data` / `access_list` bytes the parser skips.
+    // RLP headers, calldata and every validated access-list byte.
     keccak256_absorb(&G_context.tx_info.hash_ctx, chunk, chunk_len);
 
     tx_stream_status_e status =
@@ -106,7 +106,7 @@ static int receive_tx_part(buffer_t *cdata, uint8_t p1) {
     zond_tx_t *tx = &G_context.tx_info.tx_data;
     bool token =
         token_call_prepare(tx, &G_context.tx_info.token_metadata, &G_context.tx_info.token_call);
-    bool blind = (tx->has_data || tx->has_access_list) && !token;
+    bool blind = tx->has_data && !token;
     if (blind && !N_storage.enable_blind_signing) {
         return abort_sign_tx(SW_DENY);
     }
