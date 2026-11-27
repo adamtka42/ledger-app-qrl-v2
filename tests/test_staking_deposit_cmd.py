@@ -78,7 +78,8 @@ def test_staking_invalid(backend, staking_profile, mutation):
     with pytest.raises(ExceptionRAPDU) as exc:
         with BoilerplateCommandSender(backend).sign_tx(PATH, deposit_tx(bytes(data), **kwargs)):
             pass
-    assert exc.value.status == Errors.SW_STAKING_DEPOSIT_INVALID
+    expected = Errors.SW_TX_PARSING_FAIL if mutation == "access_list" else Errors.SW_STAKING_DEPOSIT_INVALID
+    assert exc.value.status == expected
     assert_revoked(backend)
 
 

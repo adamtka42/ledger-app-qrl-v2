@@ -115,8 +115,8 @@ static bool arg_is_canonical(const profile_t *p, size_t index, const uint8_t *ca
     }
 }
 
-/* A call that only carries calldata: it moves no native coins and has no
- * access list, so everything it does is described by the decoded arguments. */
+/* A call moves no native coins. Its calldata is fully decoded; an optional
+ * access list has already been validated by the transaction stream parser. */
 static bool tx_has_nft_call_shape(const zond_tx_t *tx) {
     if (!tx_is_plain_call(tx)) return false;
     return tx->has_data && tx->data_len >= ABI_SELECTOR_LEN &&

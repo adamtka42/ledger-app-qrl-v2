@@ -339,8 +339,9 @@ state are retained, subject to the existing 64 KiB whole-transaction cap. The
 signature covers the complete original encoding, including every access-list
 address, key and header. No new APDU or firmware build flag is required.
 
-A valid list preserves clear signing of native transfers and authenticated token
-transfer/approve/transferFrom calls. Nonempty lists add an `Access list` review
+A valid list preserves clear signing of native transfers, authenticated token
+transfer/approve/transferFrom calls, described contract calls, NFT operations and
+pinned staking deposits. Nonempty lists add an `Access list` review
 row showing entry and storage-key counts, including duplicate addresses; individual
 addresses and keys are not displayed. The existing gas limit and maximum QRL fee
 remain visible. An access list controls gas accounting, not spending permissions,
@@ -443,8 +444,8 @@ to three static 64-byte QRVM ABI words. Supported field types are QRL address
 (`01`, full 64 bytes), uint256 (`02`, upper 32 bytes zero), and bool (`03`, first
 63 bytes zero and last byte 0 or 1). Integers are displayed as exact unscaled
 decimal values, never as token amounts. Arrays, dynamic offsets, strings,
-structs, extra calldata, nonzero native value, contract creation and nonempty
-access lists are outside V1. This is extensible across attested contract
+structs, extra calldata, nonzero native value and contract creation are outside V1.
+Canonical access lists are supported and summarized on the review screen. This is extensible across attested contract
 functions within that profile, not arbitrary ABI decoding.
 
 ### Descriptor wire format
@@ -618,8 +619,8 @@ RANDAO bytes32 and signature vector, padded to eight field roots. The public key
 uses 128 Merkle leaves and the signature 256; they are fixed vectors without
 list-length mix-in. A reusable eight-level frontier processes both vectors;
 neither full key nor signature is buffered. The SHA-256 implementation comes
-from the Ledger SDK. The supplied root must equal the reconstructed root, and
-the access list must be empty.
+from the Ledger SDK. The supplied root must equal the reconstructed root. A canonical access list is
+allowed; its entry and storage-key counts appear in the review.
 
 The review shows the native amount, funding account, deposit contract,
 **Validator key root** (the SSZ public-key-vector root, not raw SHA-256 of the
@@ -632,7 +633,7 @@ pointers to parser state, and the staking review adds one pair slot. The existin
 stack-budget check remains enabled. Combined feature branches must remeasure
 RAM/stack before merging.
 
-A recognized deposit with invalid ABI, amount, root or access list returns
+A recognized deposit with invalid ABI, amount or root returns
 `SW_STAKING_DEPOSIT_INVALID (6A8A)` and revokes the session, even with blind
 signing enabled. RLP errors still return `B005`. Unsupported selectors on the
 contract follow the ordinary blind-signing policy. Mixed signed metadata returns

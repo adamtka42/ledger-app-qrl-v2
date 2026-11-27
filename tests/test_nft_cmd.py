@@ -130,7 +130,8 @@ def test_unsupported_nft_call_needs_blind_signing(backend, nft_issuer, mutation)
     with pytest.raises(ExceptionRAPDU) as exc:
         with client.sign_tx(PATH, preimage(bytes(data), **kwargs), nft_metadata=make_test_nft_metadata()):
             pass
-    assert exc.value.status == Errors.SW_DENY
+    expected = Errors.SW_TX_PARSING_FAIL if mutation == "access_list" else Errors.SW_DENY
+    assert exc.value.status == expected
 
 
 @pytest.mark.parametrize("data", [

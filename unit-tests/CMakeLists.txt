@@ -190,7 +190,7 @@ foreach(review_variant "" "_nano")
     set_property(TARGET ${review_target} APPEND_STRING PROPERTY LINK_FLAGS
         " -Wl,--wrap=format_checksummed_address,--wrap=format_qrl_amount,--wrap=multiply_uint8_arrays,--wrap=uint8_array_to_decimal")
     target_link_libraries(${review_target} PRIVATE
-        tx_format address_format hashes token_call contract_call tx_stream cmocka gcov)
+        tx_format address_format hashes token_call contract_call nft_call tx_stream cmocka gcov)
     add_test(${review_target} ${review_target})
 endforeach()
 target_compile_definitions(test_transaction_review_default PRIVATE TARGET_FLEX SCREEN_SIZE_WALLET)

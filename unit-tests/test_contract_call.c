@@ -216,8 +216,10 @@ static void test_match(void **state) {
                 tx.value[0] = 1;
                 break;
             case 6:
+                // The stream parser validates access lists before matching calls.
                 tx.has_access_list = true;
-                break;
+                assert_true(contract_call_matches(&tx, &d));
+                continue;
             case 7:
                 tx.has_data = false;
                 break;

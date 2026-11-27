@@ -206,8 +206,10 @@ static void test_no_false_clear_signing(void **state) {
                 tx.value_len = 1;
                 break;
             case 7:
+                // The stream parser validates access lists before matching calls.
                 tx.has_access_list = true;
-                break;
+                assert_true(nft_call_prepare(&tx, &metadata, &call));
+                continue;
             case 8:
                 tx.data[0] ^= 1;  // unknown selector
                 break;
@@ -339,8 +341,7 @@ static void test_metadata_parse(void **state) {
     /* Inside a name only letters, digits and the four separators are accepted. */
     for (unsigned c = 0; c < 256; c++) {
         const bool allowed = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-                             (c >= '0' && c <= '9') || c == ' ' || c == '.' || c == '-' ||
-                             c == '_';
+                             (c >= '0' && c <= '9') || c == ' ' || c == '.' || c == '-' || c == '_';
         len = payload(data, "A?B");
         data[NFT_METADATA_FIXED_LEN + 1] = (uint8_t) c;
         assert_int_equal(nft_metadata_parse(data, len, &parsed, &body_len), allowed);

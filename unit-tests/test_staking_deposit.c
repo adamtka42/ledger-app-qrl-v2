@@ -99,7 +99,7 @@ static void test_corruptions(void **unused) {
     staking_deposit_init(&s, test_staking_hash);
     feed(&s, calldata, sizeof(calldata), 255);
     tx.has_access_list = true;
-    assert_false(staking_deposit_validate(&s, &tx));
+    assert_true(staking_deposit_validate(&s, &tx));
     tx.has_access_list = false;
     tx.data_len++;
     assert_false(staking_deposit_validate(&s, &tx));

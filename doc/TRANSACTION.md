@@ -80,7 +80,7 @@ make, `6A88` when the build has no issuer, `6A86` for a non-zero P1 or P2, and
 a contract descriptor are mutually exclusive within one transaction.
 
 The transaction is then clear-signed only if it is sent to that contract on
-that chain, carries no value and no access list, and its calldata is exactly
+that chain, carries no value, has a canonical access list, and its calldata is exactly
 one of the calls below, with canonical 64-byte argument words:
 
 | Call | Review |

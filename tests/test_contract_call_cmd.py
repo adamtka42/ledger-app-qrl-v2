@@ -105,7 +105,8 @@ def test_contract_mismatch_aborts(backend, contract_issuer, mutation):
         with BoilerplateCommandSender(backend).sign_tx(
                 PATH, preimage(bytes(data), **kwargs), contract_descriptor=make_test_descriptor()):
             pass
-    assert exc.value.status == Errors.SW_CONTRACT_CALL_MISMATCH
+    expected = Errors.SW_TX_PARSING_FAIL if mutation == "access_list" else Errors.SW_CONTRACT_CALL_MISMATCH
+    assert exc.value.status == expected
     assert_revoked(backend)
 
 

@@ -58,10 +58,12 @@ static char g_contract_values[CONTRACT_CALL_MAX_FIELDS]
 static char g_contract_labels[CONTRACT_CALL_MAX_FIELDS][CONTRACT_CALL_LABEL_MAX + 4];
 
 // Maximum review fields: From/Owner, Amount/Spending limit, To/Spender or Operation, Token
-// contract, Chain ID, Gas limit, Priority fee / gas, Max fees, Nonce, Transaction hash.
+// contract, Chain ID, Gas limit, Priority fee / gas, Max fees, Access list, Nonce,
+// Transaction hash.
 // Contract calls add Operation and up to three numbered arguments to native fields.
 // Staking adds Operation, Validator key root, Withdraw to, RANDAO and Deposit data root.
 enum {
+    NFT_REVIEW_PAIRS = 14,
     CONTRACT_REVIEW_PAIRS = 11 + CONTRACT_CALL_MAX_FIELDS,
 #ifdef HAVE_STAKING_DEPOSIT
     STAKING_REVIEW_PAIRS = 15,
@@ -71,7 +73,6 @@ enum {
     MAX_REVIEW_PAIRS = CONTRACT_REVIEW_PAIRS
 #endif
 };
-enum { NFT_REVIEW_PAIRS = 14 };
 _Static_assert(NFT_REVIEW_PAIRS <= MAX_REVIEW_PAIRS, "NFT review does not fit");
 // NFT reviews borrow the contract argument buffers; the two flows are exclusive.
 enum { NFT_VALUE_OWNER, NFT_VALUE_TOKEN_ID, NFT_VALUE_QUANTITY };
@@ -301,8 +302,8 @@ int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx) {
 #ifdef HAVE_STAKING_DEPOSIT
     const bool is_staking = G_context.tx_info.staking_call;
     const staking_deposit_t *deposit = &G_context.tx_info.staking;
-    if (is_staking && (is_blind_signed || G_context.tx_info.nft_call.kind != NFT_CALL_NONE || !staking_deposit_is_target(tx) ||
-                       !staking_deposit_validate(deposit, tx)))
+    if (is_staking && (is_blind_signed || G_context.tx_info.nft_call.kind != NFT_CALL_NONE ||
+                       !staking_deposit_is_target(tx) || !staking_deposit_validate(deposit, tx)))
         return abort_display(SW_BAD_STATE);
 #else
     const bool is_staking = false;

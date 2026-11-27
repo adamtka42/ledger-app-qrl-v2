@@ -128,8 +128,7 @@ static int receive_tx_part(buffer_t *cdata, uint8_t p1) {
     bool staking = false;
 #ifdef HAVE_STAKING_DEPOSIT
     if (staking_deposit_is_target(tx) && G_context.tx_info.staking.selected) {
-        if (G_context.tx_info.nft_metadata.verified ||
-            G_context.tx_info.token_metadata.verified ||
+        if (G_context.tx_info.nft_metadata.verified || G_context.tx_info.token_metadata.verified ||
             G_context.tx_info.contract_descriptor.verified)
             return abort_sign_tx(SW_BAD_STATE);
         if (!staking_deposit_validate(&G_context.tx_info.staking, tx))

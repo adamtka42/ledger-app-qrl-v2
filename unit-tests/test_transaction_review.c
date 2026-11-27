@@ -106,7 +106,12 @@ void nbgl_useCaseReview(int type,
     const bool transfer_from = G_context.tx_info.token_call.kind == TOKEN_CALL_TRANSFER_FROM;
     const bool access_list = G_context.tx_info.tx_data.has_access_list;
     if (G_context.tx_info.nft_call.kind == NFT_CALL_NONE)
-        assert_int_equal(pairs->nbPairs, (STAKING_CALL ? 14 : G_context.tx_info.contract_call ? 13 : transfer_from ? 11 : 9) + (access_list ? 1 : 0));
+        assert_int_equal(pairs->nbPairs,
+                         (STAKING_CALL                      ? 14
+                          : G_context.tx_info.contract_call ? 13
+                          : transfer_from                   ? 11
+                                                            : 9) +
+                             (access_list ? 1 : 0));
     if (STAKING_CALL) {
         assert_string_equal(title, "Stake QRL");
         assert_string_equal(finish, "Sign staking deposit");
@@ -141,7 +146,7 @@ void nbgl_useCaseReview(int type,
 #endif
         assert_string_equal(pairs->pairs[7].value,
                             "9130e8f540b6a58a24da8b51e8661a2fbe937234490e7d59a6e2bbb99a3872e8");
-        assert_string_equal(pairs->pairs[13].item, "Transaction hash");
+        assert_string_equal(pairs->pairs[13 + (access_list ? 1 : 0)].item, "Transaction hash");
     }
     if (G_context.tx_info.contract_call) {
         assert_string_equal(title, "Review contract call");
@@ -167,8 +172,8 @@ void nbgl_useCaseReview(int type,
         assert_string_equal(pairs->pairs[6].item, "Arg 3");
         assert_string_equal(pairs->pairs[6].value, "Enabled\ntrue");
 #endif
-        assert_string_equal(pairs->pairs[11].item, "Nonce");
-        assert_string_equal(pairs->pairs[12].item, "Transaction hash");
+        assert_string_equal(pairs->pairs[11 + (access_list ? 1 : 0)].item, "Nonce");
+        assert_string_equal(pairs->pairs[12 + (access_list ? 1 : 0)].item, "Transaction hash");
     }
     assert_non_null(pairs->pairs);
     if (transfer_from) {
@@ -189,7 +194,11 @@ void nbgl_useCaseReview(int type,
                                                expected,
                                                sizeof(expected)));
         assert_string_equal(rows[3].value, expected);
+#ifdef SCREEN_SIZE_WALLET
         assert_string_equal(rows[4].item, "Token contract");
+#else
+        assert_string_equal(rows[4].item, "Contract");
+#endif
         assert_true(
             format_checksummed_address(G_context.tx_info.tx_data.to, expected, sizeof(expected)));
         assert_string_equal(rows[4].value, expected);
@@ -197,7 +206,7 @@ void nbgl_useCaseReview(int type,
         assert_string_equal(rows[10 + (access_list ? 1 : 0)].item, "Transaction hash");
     }
     if (access_list) {
-        const nbgl_contentTagValue_t *row = &pairs->pairs[transfer_from ? 9 : 7];
+        const nbgl_contentTagValue_t *row = &pairs->pairs[pairs->nbPairs - 3];
         assert_string_equal(row->item, "Access list");
         assert_string_equal(
             row->value,
@@ -439,7 +448,7 @@ static void test_rejection_status(void **state) {
 
 static void test_contract_review_capacity_and_validation(void **state) {
     (void) state;
-    for (unsigned invalid = 0; invalid < 2; invalid++) {
+    for (unsigned invalid = 0; invalid < 3; invalid++) {
         start_session(NO_FAULT, 0);
         zond_tx_t *tx = &G_context.tx_info.tx_data;
         tx->value_len = 0;
@@ -448,7 +457,9 @@ static void test_contract_review_capacity_and_validation(void **state) {
         memset(tx->data, 0x12, 4);
         memset(tx->data + 4, 0x11, 64);
         memset(tx->data + 100, 0xff, 32);
-        tx->data[195] = invalid ? 2 : 1;
+        tx->data[195] = invalid == 1 ? 2 : 1;
+        tx->has_access_list = invalid == 2;
+        tx->access_list_addresses = invalid == 2 ? 1 : 0;
         contract_descriptor_t *d = &G_context.tx_info.contract_descriptor;
         d->verified = true;
         d->field_count = 3;
@@ -464,7 +475,7 @@ static void test_contract_review_capacity_and_validation(void **state) {
         strcpy(d->fields[2].label, "Enabled");
         G_context.tx_info.contract_call = true;
         ui_display_transaction_bs_choice(false, tx);
-        if (invalid) {
+        if (invalid == 1) {
             assert_discarded(SW_BAD_STATE);
             assert_int_equal(menu_calls, 1);
             assert_int_equal(review_calls, 0);
@@ -534,6 +545,15 @@ static void test_nft_transfer_review(void **state) {
                 "115792089237316195423570985008687907853269984665640564039457584007913129639935");
     assert_pair(6, "Quantity", "5");
     assert_pair(12, "Transaction hash", NULL);
+
+    tx->has_access_list = true;
+    tx->access_list_addresses = 1;
+    ui_display_transaction_bs_choice(false, tx);
+    assert_int_equal(review_calls, 2);
+    assert_int_equal(review_pairs->nbPairs, 14);
+    assert_pair(11, "Access list", "1 entry\n0 storage keys");
+    assert_pair(12, "Nonce", NULL);
+    assert_pair(13, "Transaction hash", NULL);
 }
 
 static void test_nft_approval_reviews(void **state) {
@@ -672,7 +692,7 @@ static void test_staking_review_capacity_and_guard(void **unused) {
     assert_non_null(file);
     size_t len = fread(preimage, 1, sizeof(preimage), file);
     fclose(file);
-    for (unsigned corrupt = 0; corrupt < 2; corrupt++) {
+    for (unsigned corrupt = 0; corrupt < 3; corrupt++) {
         start_session(NO_FAULT, 0);
         transaction_ctx_t *session = &G_context.tx_info;
         tx_stream_init(&session->stream, &session->tx_data);
@@ -682,9 +702,11 @@ static void test_staking_review_capacity_and_guard(void **unused) {
         assert_int_equal(tx_stream_feed(&session->stream, &session->tx_data, preimage, len),
                          TX_STREAM_FINISHED);
         session->staking_call = true;
-        if (corrupt) session->staking.expected_root[0] ^= 1;
+        if (corrupt == 1) session->staking.expected_root[0] ^= 1;
+        session->tx_data.has_access_list = corrupt == 2;
+        session->tx_data.access_list_addresses = corrupt == 2 ? 1 : 0;
         ui_display_transaction_bs_choice(false, &session->tx_data);
-        if (corrupt) {
+        if (corrupt == 1) {
             assert_discarded(SW_BAD_STATE);
             assert_int_equal(menu_calls, 1);
             assert_int_equal(review_calls, 0);
