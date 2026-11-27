@@ -11,6 +11,9 @@
 #include "token_call.h"
 #include "contract_call.h"
 #include "nft_call.h"
+#ifdef HAVE_STAKING_DEPOSIT
+#include "staking_deposit.h"
+#endif
 #include "keccak256.h"  // keccak256_ctx
 
 /**
@@ -67,6 +70,10 @@ typedef struct {
     bool contract_call;                         /// complete transaction matched descriptor
     nft_metadata_t nft_metadata;                /// authenticated for this signing session only
     nft_call_t nft_call;
+#ifdef HAVE_STAKING_DEPOSIT
+    staking_deposit_t staking;
+    bool staking_call;
+#endif
 } transaction_ctx_t;
 
 /**

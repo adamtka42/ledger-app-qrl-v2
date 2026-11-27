@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Canonical type-2 access lists preserve clear signing for native transfers and authenticated token calls. Nonempty lists show address/storage-key counts; malformed lists are rejected even with blind signing enabled.
 - Contract calls with one to three static arguments (address, uint256 or bool) are clear-signed with an operation name and argument labels when the host provides an issuer-signed descriptor through the new `PROVIDE_CONTRACT_DESCRIPTOR` command (`INS 0x0B`). No descriptor issuer is configured by default; one is set at build time with `CONTRACT_DESCRIPTOR_PUBLIC_KEY`; see `APP_SPECIFICATION.md`
 - NFT transfers and approvals are clear-signed with the collection name when the host provides issuer-signed collection metadata through the new `PROVIDE_NFT_METADATA` command (`INS 0x0D`); see `doc/TRANSACTION.md`
+- Staking deposits (`deposit(bytes,bytes,bytes,bytes,bytes32)`) to a deposit contract pinned at build time with `STAKING_DEPOSIT_CHAIN_ID` and `STAKING_DEPOSIT_CONTRACT` are clear-signed with the amount, the withdrawal address and the validator key root. The device checks the calldata layout and recomputes the deposit data root. No deployment is pinned by default; see `APP_SPECIFICATION.md`
 
 ### Changed
 
