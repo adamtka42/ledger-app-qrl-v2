@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fungible token `transferFrom(address,address,uint256)` is clear-signed with the signing account, token owner, recipient and formatted amount, using authenticated token metadata.
 
 - Canonical type-2 access lists preserve clear signing for native transfers and authenticated token calls. Nonempty lists show address/storage-key counts; malformed lists are rejected even with blind signing enabled.
+- Contract calls with one to three static arguments (address, uint256 or bool) are clear-signed with an operation name and argument labels when the host provides an issuer-signed descriptor through the new `PROVIDE_CONTRACT_DESCRIPTOR` command (`INS 0x0B`). No descriptor issuer is configured by default; one is set at build time with `CONTRACT_DESCRIPTOR_PUBLIC_KEY`; see `APP_SPECIFICATION.md`
+- NFT transfers and approvals are clear-signed with the collection name when the host provides issuer-signed collection metadata through the new `PROVIDE_NFT_METADATA` command (`INS 0x0D`); see `doc/TRANSACTION.md`
 
 ### Changed
 

@@ -15,7 +15,7 @@
 #define ADDRESS_LENGTH 64
 #define MAX_FIELD_SIZE 32
 /** Maximum calldata prefix retained for operation decoders, independent of the ABI. */
-#define TX_CALLDATA_MAX_LEN 256u
+#define TX_CALLDATA_MAX_LEN 388u
 /** Storage keys in a QRVM access list are 32-byte hashes, not ABI words. */
 #define TX_ACCESS_LIST_KEY_LEN 32u
 
