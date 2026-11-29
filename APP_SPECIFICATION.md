@@ -324,6 +324,17 @@ The metadata APDU and session ordering remain unchanged. This example is a UI
 and signature test, with no blockchain connection; it does not create an
 allowance or send tokens on a network.
 
+### User-approved contacts
+
+`REGISTER_CONTACT (0F)` approves a name/address/Chain ID binding on the device
+and returns a seed-bound HMAC receipt. The wallet stores it and supplies
+`PROVIDE_CONTACT (10)` after the signing path and before transaction data.
+The app verifies the receipt and matches it to the displayed recipient/spender;
+a mismatch aborts. The full address remains visible, and a contact never bypasses
+transaction approval or blind-signing policy. V1 provides personal labels, not ENS
+resolution or issuer-verified identity, and has no on-device database/revocation.
+See [CONTACTS.md](doc/CONTACTS.md) for the wire format, lifetime, errors and demo.
+
 ## Status Words
 
 The following standard Status Words are returned for all APDUs.
@@ -336,6 +347,9 @@ The following standard Status Words are returned for all APDUs.
 |   6A86   | SW_WRONG_P1P2               | Either P1 or P2 is incorrect                          |
 |   6A87   | SW_WRONG_DATA_LENGTH        | Lc or minimum APDU length is incorrect                |
 |   6A88   | SW_TOKEN_METADATA_NO_ISSUER | No token metadata authority configured                |
+|   6A90   | SW_CONTACT_INVALID         | Invalid contact format, network or name                |
+|   6A91   | SW_CONTACT_UNTRUSTED       | Contact proof authentication failed                   |
+|   6A92   | SW_CONTACT_MISMATCH       | Contact does not match the reviewed target/network     |
 |   6D00   | SW_INS_NOT_SUPPORTED        | No command exists with INS                            |
 |   6E00   | SW_CLA_NOT_SUPPORTED        | Bad CLA used for this application                     |
 |   B000   | SW_WRONG_RESPONSE_LENGTH    | Wrong response length (buffer size problem)           |
@@ -346,4 +360,5 @@ The following standard Status Words are returned for all APDUs.
 |   B006   | SW_TX_HASH_FAIL             | Failed to compute hash digest of raw transaction      |
 |   B007   | SW_BAD_STATE                | Security issue with bad state                         |
 |   B008   | SW_SIGNATURE_FAIL           | Signature of raw transaction failed                   |
+|   B009   | SW_CONTACT_AUTH_FAIL       | Contact key derivation or HMAC computation failed      |
 |   9000   | OK                          | Success                                               |

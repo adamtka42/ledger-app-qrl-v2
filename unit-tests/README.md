@@ -48,7 +48,8 @@ split point, token/network binding, metadata parsing, and exact amount formattin
 It also distinguishes limited, zero/revoked and unlimited approvals, and checks
 all transferFrom arguments, canonical uint256 padding and every stream boundary.
 `test_transaction_review` verifies the separate signing-account and token-owner
-rows with both optional nonce and transaction hash enabled (11 review pairs).
+rows with both optional nonce and transaction hash enabled (11 review pairs,
+or 12 when a contact name is also present).
 `test_transaction_builder` checks the shared Python RLP builder against existing
 native/token transaction vectors and canonical length/integer boundaries. It runs
 without an emulator or third-party Python packages.
@@ -72,3 +73,12 @@ Just execute in `unit-tests` folder
 ```
 
 it will output `coverage.total` and `coverage/` folder with HTML details (in `coverage/index.html`).
+
+`test_trusted_contact` checks canonical name/body encoding and full network/address
+binding. `test_contact_session` runs the actual registration/provision handlers
+and contact UI with SDK mocks, including denial, derivation/HMAC failures, secret
+cleanup and cancellation of an older signature export. `test_contact_client`
+checks Python encoding without third-party dependencies. The transaction review
+suite also checks a contact in the largest transferFrom review and rejects an
+inconsistent cached name. Device tests live in `tests/test_contacts_cmd.py`;
+see [CONTACTS.md](../doc/CONTACTS.md) for manual demos and protocol details.

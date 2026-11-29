@@ -147,3 +147,10 @@ would remove this trade-off rather than shrink it. We are tracking Ledger's SDK
 development and will upgrade this app as we are able.  Likewise, as we stress-test
 the app, we may find further optimisations that reduce writes or be better placed
 to estimate a "you get N signatures" number.
+
+### User-approved contacts
+
+Register a name/address/network binding on the device, store its HMAC receipt in
+the wallet, and show the name alongside the full native/token recipient or
+spender address. Contacts need no external issuer and do not grant spending
+permissions. See [CONTACTS.md](doc/CONTACTS.md) for the APDUs, lifetime and manual demo.

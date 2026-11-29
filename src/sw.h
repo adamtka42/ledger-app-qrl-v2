@@ -68,3 +68,20 @@
  * Status word for signature fail.
  */
 #define SW_SIGNATURE_FAIL 0xB008
+
+/**
+ * Status word for malformed contact body or unsupported name characters.
+ */
+#define SW_CONTACT_INVALID 0x6A90
+/**
+ * Status word for a contact proof that does not authenticate on this seed.
+ */
+#define SW_CONTACT_UNTRUSTED 0x6A91
+/**
+ * Status word for a contact bound to a different transaction target or network.
+ */
+#define SW_CONTACT_MISMATCH 0x6A92
+/**
+ * Status word for a failure to derive or compute contact authentication material.
+ */
+#define SW_CONTACT_AUTH_FAIL 0xB009

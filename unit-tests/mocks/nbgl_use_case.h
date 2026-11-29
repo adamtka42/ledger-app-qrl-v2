@@ -17,9 +17,12 @@ typedef struct {
 
 enum {
     TYPE_TRANSACTION,
+    TYPE_OPERATION,
     STATUS_TYPE_TRANSACTION_SIGNED,
     STATUS_TYPE_TRANSACTION_REJECTED,
 };
+
+#define ADDRESS_BOOK_OPERATION (1u << 8)
 
 void nbgl_useCaseSpinner(const char *text);
 void nbgl_useCaseReview(int type,
@@ -29,6 +32,13 @@ void nbgl_useCaseReview(int type,
                         const char *subtitle,
                         const char *finish,
                         void (*choice)(bool));
+void nbgl_useCaseReviewLight(int type,
+                             const nbgl_contentTagValueList_t *pairs,
+                             const void *icon,
+                             const char *title,
+                             const char *subtitle,
+                             const char *finish,
+                             void (*choice)(bool));
 void nbgl_useCaseReviewBlindSigning(int type,
                                     const nbgl_contentTagValueList_t *pairs,
                                     const void *icon,

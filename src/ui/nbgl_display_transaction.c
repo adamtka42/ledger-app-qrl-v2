@@ -37,6 +37,7 @@
 #include "validate.h"
 #include "menu.h"
 #include "address.h"
+#include "review_target.h"
 
 // "Q", the address in hex and a NUL.
 #define ADDRESS_TEXT_SIZE (1 + ADDRESS_SIZE * 2 + 1)
@@ -55,8 +56,9 @@ static char g_tx_hash[65];
 
 // Maximum review fields: Sign with (transferFrom only), From/Owner, Amount/Spending limit,
 // To/Spender or Operation, Token contract, Chain ID, Gas limit, Priority fee / gas,
-// Max fees, Nonce, Transaction hash.
-enum { MAX_REVIEW_PAIRS = 11 };
+// Max fees, To/Spender contact, Nonce, Transaction hash.
+// Keep the extra contact row explicit when integrating other review profiles.
+enum { BASE_REVIEW_PAIRS = 11, MAX_REVIEW_PAIRS = BASE_REVIEW_PAIRS + 1 };
 static nbgl_contentTagValue_t pairs[MAX_REVIEW_PAIRS];
 static nbgl_contentTagValueList_t pairList;
 
@@ -182,6 +184,11 @@ int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx) {
     const bool is_token = token->kind != TOKEN_CALL_NONE;
     const bool is_approval = token->kind == TOKEN_CALL_APPROVE;
     const bool is_transfer_from = token->kind == TOKEN_CALL_TRANSFER_FROM;
+    const trusted_contact_t *contact = &G_context.tx_info.contact;
+    const review_target_t target = transaction_review_target(tx, token, is_blind_signed);
+    if (contact->verified &&
+        (!target.contact_supported || !trusted_contact_matches(contact, tx, target.address)))
+        return abort_display(SW_CONTACT_MISMATCH);
     const char *review_title = "Review transaction\n";
 #ifdef SCREEN_SIZE_WALLET
     const char *confirmation_title = "Sign transaction\n";
@@ -242,9 +249,8 @@ int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx) {
 
     // An empty recipient creates a contract; it is not the zero address.
     memset(g_to_address, 0, sizeof(g_to_address));
-    if (!is_contract_creation && !format_checksummed_address(is_token ? token->target : tx->to,
-                                                             g_to_address,
-                                                             sizeof(g_to_address))) {
+    if (!is_contract_creation &&
+        !format_checksummed_address(target.address, g_to_address, sizeof(g_to_address))) {
         return abort_display(SW_DISPLAY_ADDRESS_FAIL);
     }
     if (is_token &&
@@ -295,8 +301,11 @@ int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx) {
     if (is_contract_creation) {
         ADD_PAIR("Operation", "Create contract");
     } else {
-        ADD_PAIR(is_approval ? "Spender" : "To", g_to_address);
+        ADD_PAIR(target.role == REVIEW_TARGET_SPENDER ? "Spender" : "To", g_to_address);
     }
+    if (contact->verified)
+        ADD_PAIR(target.role == REVIEW_TARGET_SPENDER ? "Spender contact" : "To contact",
+                 contact->name);
     if (is_token) {
 #ifdef SCREEN_SIZE_WALLET
         ADD_PAIR("Token contract", g_token_contract);

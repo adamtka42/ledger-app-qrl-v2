@@ -9,6 +9,7 @@
 #include "constant.h"
 #include "tx_types.h"
 #include "token_call.h"
+#include "trusted_contact.h"
 #include "keccak256.h"  // keccak256_ctx
 
 /**
@@ -20,7 +21,9 @@ typedef enum {
     GET_PUBLIC_KEY = 0x05,  /// public key of corresponding BIP32 path
     SIGN_TX = 0x06,         /// sign transaction with BIP32 path
     VERIFY_MSG = 0x07,      /// verify message with BIP32 path
-    PROVIDE_TOKEN_METADATA = 0x0A
+    PROVIDE_TOKEN_METADATA = 0x0A,
+    REGISTER_CONTACT = 0x0F,  /// approve a local contact and return a device-bound proof
+    PROVIDE_CONTACT = 0x10    /// authenticate one contact for the current transaction
 } command_e;
 /**
  * Enumeration with parsing state.
@@ -28,7 +31,7 @@ typedef enum {
 typedef enum {
     STATE_NONE,       /// No state
     STATE_RECEIVING,  /// Validated signing path, receiving transaction data
-    STATE_PARSED,     /// Transaction data parsed
+    STATE_PARSED,     /// Request data parsed and ready for review
     STATE_APPROVED    /// Transaction data approved
 } state_e;
 
@@ -36,8 +39,9 @@ typedef enum {
  * Enumeration with user request type.
  */
 typedef enum {
-    CONFIRM_ADDRESS,     /// confirm address derived from public key
-    CONFIRM_TRANSACTION  /// confirm transaction information
+    CONFIRM_ADDRESS,      /// confirm address derived from public key
+    CONFIRM_TRANSACTION,  /// confirm transaction information
+    CONFIRM_CONTACT       /// approve a reusable name/address/network binding
 } request_type_e;
 
 /**
@@ -59,7 +63,15 @@ typedef struct {
     zond_tx_t tx_data;                /// decoded fields for display
     token_metadata_t token_metadata;  /// authenticated for this signing session only
     token_call_t token_call;
+    trusted_contact_t contact;  /// one authenticated target name, never signing authorization
 } transaction_ctx_t;
+
+/* Registration review buffers share the global request union with transactions. */
+typedef struct {
+    trusted_contact_t contact;
+    char address[1 + ADDRESS_LENGTH * 2 + 1];
+    char chain[79];  // uint256 decimal and NUL
+} contact_registration_t;
 
 /**
  * Structure for global context.
@@ -67,6 +79,7 @@ typedef struct {
 typedef struct {
     state_e state;  /// state of the context
     union {
+        contact_registration_t contact_info;
         pubkey_ctx_t pk_info;       /// public key context
         transaction_ctx_t tx_info;  /// transaction context
     };

@@ -42,3 +42,6 @@ int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx);
  * @return 0 if success, negative integer otherwise.
  *
  */
+
+/** Review a local contact before issuing its reusable proof. */
+int ui_display_contact(void);
