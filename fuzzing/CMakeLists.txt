@@ -64,3 +64,8 @@ add_executable(fuzz_trusted_contact fuzz_trusted_contact.c ../src/trusted_contac
 target_include_directories(fuzz_trusted_contact PRIVATE ../src)
 target_compile_options(fuzz_trusted_contact PRIVATE ${FUZZ_COMPILE_FLAGS} -fno-sanitize-recover=undefined)
 target_link_options(fuzz_trusted_contact PRIVATE ${FUZZ_LINK_FLAGS})
+
+add_executable(fuzz_trusted_name fuzz_trusted_name.c ../src/trusted_name.c ../src/trusted_contact.c)
+target_include_directories(fuzz_trusted_name PRIVATE ../src)
+target_compile_options(fuzz_trusted_name PRIVATE ${FUZZ_COMPILE_FLAGS} -fno-sanitize-recover=undefined)
+target_link_options(fuzz_trusted_name PRIVATE ${FUZZ_LINK_FLAGS})

@@ -82,3 +82,11 @@ checks Python encoding without third-party dependencies. The transaction review
 suite also checks a contact in the largest transferFrom review and rejects an
 inconsistent cached name. Device tests live in `tests/test_contacts_cmd.py`;
 see [CONTACTS.md](../doc/CONTACTS.md) for manual demos and protocol details.
+
+`test_trusted_name` checks QNS wire framing and lowercase `.qrl` name limits.
+The two `test_trusted_name_session_*` variants cover issuer-present/absent flows,
+challenge binding and erasure, order guards and mocked RNG/signature failures.
+`test_signed_metadata` checks the shared domain-separated verifier, and
+`test_qns_name_key` exercises the real Makefile's QNS issuer settings.
+Device tests: `tests/test_trusted_name_cmd.py`, with `--qns-name-test-key` and
+`DEBUG=1 QNS_NAME_TEST_KEY=1`; combine with the token test flag for token cases.

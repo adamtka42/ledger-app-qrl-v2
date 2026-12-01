@@ -96,3 +96,7 @@ match only the full authenticated address/network. ClusterFuzzLite includes a
 seed corpus with ordinary and maximum-length contacts. This target does not
 simulate HMAC authentication or user approval; those have separate unit and
 Speculos tests.
+
+`fuzz_trusted_name` checks QNS name framing, canonical body roundtrips and the
+lowercase label rules. Its seed corpus includes short, subdomain and maximum
+names; signatures are syntactic seeds and never grant authentication.

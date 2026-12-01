@@ -1,6 +1,7 @@
 """User-approved, seed-bound contacts; no ENS or issuer service is required."""
 import hashlib
 import hmac
+from itertools import product
 import pytest
 from bip_utils import Bip39SeedGenerator, Bip32Secp256k1
 from Crypto.Hash import keccak
@@ -258,3 +259,46 @@ def test_contact_with_blind_signing(backend, device, navigator, scenario_navigat
     assert ML_DSA_87.verify(public_key, keccak.new(digest_bits=256, data=tx).digest(),
                             signature, ctx=SIGNING_CONTEXT)
     assert_revoked(backend)
+
+
+@pytest.mark.parametrize("command", [InsType.REGISTER_CONTACT, InsType.PROVIDE_CONTACT])
+@pytest.mark.parametrize("name", ["binance." + "".join(c) for c in product("qQ", "rR", "lL")] +
+                         ["sub.alice.qrl"])
+def test_personal_contact_rejects_qns_suffix(backend, command, name):
+    # Use the shared wire encoder directly to exercise firmware policy rather
+    # than a host-side check. The same encoder remains usable for QNS names.
+    body = contact_body(1, ADDRESS, name)
+    if command == InsType.PROVIDE_CONTACT:
+        start(backend)
+        body += bytes(32)
+    with pytest.raises(ExceptionRAPDU) as exc:
+        backend.exchange(cla=CLA, ins=command, p1=0, p2=0, data=body)
+    assert exc.value.status == Errors.SW_CONTACT_INVALID
+    assert_revoked(backend)
+
+
+def test_qns_suffix_rejects_valid_legacy_contact_receipt(backend, request):
+    # Independently recreate a receipt valid under the old policy. No real
+    # wallet secret is used: this known seed is public Speculos test material.
+    if request.config.getoption("backend") != "speculos":
+        pytest.skip("Legacy receipt vector requires the default public Speculos seed")
+    from ragger.bip.seed import SPECULOS_MNEMONIC
+    from ragger.conftest import configuration
+    if configuration.OPTIONAL.CUSTOM_SEED or request.config.getoption("seed"):
+        pytest.skip("Legacy receipt vector requires the default public Speculos seed")
+    body = contact_body(1, ADDRESS, "binance.qrl")
+    seed = Bip39SeedGenerator(SPECULOS_MNEMONIC).Generate()
+    key = Bip32Secp256k1.FromSeed(seed).DerivePath("m/44'/238'/0'/0'/0'").PrivateKey().Raw().ToBytes()
+    proof = hmac.new(key, DOMAIN + body, hashlib.sha256).digest()
+    start(backend)
+    with pytest.raises(ExceptionRAPDU) as exc:
+        provide(backend, body + proof)
+    assert exc.value.status == Errors.SW_CONTACT_INVALID
+    assert_revoked(backend)
+
+
+@pytest.mark.parametrize("name", ["QRL", "binance.qrl.wallet", "binance.qrlx"])
+def test_personal_contact_accepts_nonreserved_names(backend, device, scenario_navigator, name):
+    receipt = register(backend, device, scenario_navigator, name=name)
+    start(backend)
+    provide(backend, receipt)

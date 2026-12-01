@@ -22,8 +22,10 @@ typedef enum {
     SIGN_TX = 0x06,         /// sign transaction with BIP32 path
     VERIFY_MSG = 0x07,      /// verify message with BIP32 path
     PROVIDE_TOKEN_METADATA = 0x0A,
-    REGISTER_CONTACT = 0x0F,  /// approve a local contact and return a device-bound proof
-    PROVIDE_CONTACT = 0x10    /// authenticate one contact for the current transaction
+    REGISTER_CONTACT = 0x0F,     /// approve a local contact and return a device-bound proof
+    PROVIDE_CONTACT = 0x10,      /// authenticate one contact for the current transaction
+    GET_NAME_CHALLENGE = 0x11,   /// issue a challenge for one signed QNS name
+    PROVIDE_TRUSTED_NAME = 0x12  /// authenticate an issuer-signed QNS name
 } command_e;
 /**
  * Enumeration with parsing state.
@@ -63,7 +65,9 @@ typedef struct {
     zond_tx_t tx_data;                /// decoded fields for display
     token_metadata_t token_metadata;  /// authenticated for this signing session only
     token_call_t token_call;
-    trusted_contact_t contact;  /// one authenticated target name, never signing authorization
+    trusted_contact_t contact;   /// one authenticated target name, never signing authorization
+    uint8_t name_challenge[32];  /// random nonce for this transaction session only
+    bool name_challenge_pending;
 } transaction_ctx_t;
 
 /* Registration review buffers share the global request union with transactions. */

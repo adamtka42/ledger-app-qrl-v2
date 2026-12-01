@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Token spending approvals (`approve(address,uint256)`) are clear-signed with the spending limit and the spender, using the same issuer-signed token metadata. A zero limit is reviewed as a revocation and the maximum limit as `Unlimited` with an extra confirmation; see `APP_SPECIFICATION.md`
 - Fungible token `transferFrom(address,address,uint256)` is clear-signed with the signing account, token owner, recipient and formatted amount, using authenticated token metadata.
 - Add user-approved contact receipts and display authenticated names alongside native/token recipient and spender addresses. See `doc/CONTACTS.md`.
+- Add issuer-authenticated QNS names with a build-time authority and session-bound attestations. Reserve the `.qrl` suffix for this flow, rejecting personal contacts and old contact receipts with that suffix case-insensitively. See [TRUSTED_NAMES.md](doc/TRUSTED_NAMES.md).
 
 ### Changed
 

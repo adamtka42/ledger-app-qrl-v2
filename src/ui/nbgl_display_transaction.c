@@ -303,9 +303,19 @@ int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx) {
     } else {
         ADD_PAIR(target.role == REVIEW_TARGET_SPENDER ? "Spender" : "To", g_to_address);
     }
-    if (contact->verified)
-        ADD_PAIR(target.role == REVIEW_TARGET_SPENDER ? "Spender contact" : "To contact",
-                 contact->name);
+    if (contact->verified) {
+        const char *name_label;
+        if (contact->qns) {
+#ifdef QNS_NAME_TEST_KEY
+            name_label = target.role == REVIEW_TARGET_SPENDER ? "TEST QNS spender" : "TEST QNS to";
+#else
+            name_label = target.role == REVIEW_TARGET_SPENDER ? "Spender QNS name" : "To QNS name";
+#endif
+        } else {
+            name_label = target.role == REVIEW_TARGET_SPENDER ? "Spender contact" : "To contact";
+        }
+        ADD_PAIR(name_label, contact->name);
+    }
     if (is_token) {
 #ifdef SCREEN_SIZE_WALLET
         ADD_PAIR("Token contract", g_token_contract);

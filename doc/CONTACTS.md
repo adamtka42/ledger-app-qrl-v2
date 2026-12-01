@@ -8,8 +8,9 @@ current transaction session; it stores no contact database in flash.
 
 This is a personal label approved by the user, not a claim verified by ENS,
 Ledger PKI, a blockchain name registry or an external issuer. It does not prove
-that the contact owns the address. External verified names are a separate future
-integration. No production issuer key or feature build flag is needed for contacts.
+that the contact owns the address. Issuer-authenticated `.qrl` names use a separate
+flow documented in [TRUSTED_NAMES.md](TRUSTED_NAMES.md). No issuer key or feature build flag is needed
+for personal contacts.
 
 ## Relationship to the Ledger SDK address book
 
@@ -45,8 +46,17 @@ Contact body:
 
 Names accept ASCII letters, digits, spaces, `.`, `_` and `-`. The first and last
 characters must be alphanumeric. NUL, line breaks, control characters, Unicode,
-extra bytes and noncanonical lengths are rejected. Maximum body/provision sizes
-are 122/154 bytes. The device also checks lengths; Python helpers are conveniences,
+extra bytes and noncanonical lengths are rejected. The suffix `.qrl` is reserved for
+issuer-authenticated QNS names, case-insensitively: `binance.qrl`, `Binance.QRL`
+and subdomains such as `sub.alice.qrl` are rejected by both personal-contact
+commands with `6A90`. This also rejects old HMAC receipts with that suffix, even
+if their proof is cryptographically valid. Other names and their receipts retain
+the same encoding and authentication. Labels such as `QRL`, `binance.qrl.wallet`
+and `binance.qrlx` remain allowed. The shared body codec continues to accept
+`.qrl` because it also encodes QNS attestations; the restriction is enforced in
+the personal-contact handlers before display or HMAC computation. The reservation
+also applies when no QNS issuer is configured. Maximum body/provision sizes are
+122/154 bytes. The device also checks lengths; Python helpers are conveniences,
 not a security boundary.
 
 ### Register
@@ -112,9 +122,10 @@ contact, nonce and transaction hash uses all 12 review pairs; bounds remain guar
 The V1 receipt records a previous approval. It has no expiry, revocation list,
 on-device rename/delete function or uniqueness guarantee for names. Deleting or
 renaming an entry in the wallet does not invalidate copies of an older receipt.
-Editing any part of a receipt requires a new device approval, but previously
-approved receipts remain valid for the same seed. Always preserve and display the
-full address; this is not a fresh identity attestation or automatic spending
+Editing any part of a receipt requires a new device approval. Previously approved
+receipts remain valid for the same seed while their personal-contact names remain
+permitted; the reserved `.qrl` suffix is rejected even for older receipts.
+Always preserve and display the full address; this is not a fresh identity attestation or automatic spending
 permission. A complete address-book lifecycle can add explicit revocation later.
 
 Contacts are supported for native transfers, clear-signed token operations and
