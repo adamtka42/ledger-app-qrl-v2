@@ -89,3 +89,11 @@ docker run --rm --privileged -e FUZZING_LANGUAGE=c -v "$(realpath .)/fuzzing/out
 ```console
 docker run --rm --privileged -e FUZZING_ENGINE=libfuzzer -e RUN_FUZZER_MODE=interactive -v "$(realpath .)/fuzzing/corpus:/tmp/fuzz_corpus" -v "$(realpath .)/fuzzing/out:/out" -ti gcr.io/oss-fuzz-base/base-runner run_fuzzer fuzz_tx_parser
 ```
+
+`fuzz_contract_call` covers the V1/V2 parser, call/asset matching and the real
+SDK-free formatter, all built with sanitizers. Besides raw descriptor seeds it
+accepts `F2 | descriptor_length:u8 | descriptor | value_bytes`. Structured inputs
+exercise canonical and malformed arguments, token/network mismatches, decimal
+scaling, UTC dates and independent enum ranges. Authentication is simulated after
+parsing; the harness does not verify issuer signatures. Full and shortened output
+buffers are checked, including a guard byte after the advertised capacity.

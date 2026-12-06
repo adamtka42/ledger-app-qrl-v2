@@ -439,3 +439,13 @@ Device tests: build with both `TOKEN_METADATA_TEST_KEY=1` and
 The default build rejects descriptors with `6A88`; issuer-dependent tests skip
 unless `--contract-descriptor-test-key` requires them, in which case a missing
 issuer fails the suite. CI runs both configurations.
+
+
+### Descriptor V2 formatted arguments
+
+V2 retains the same APDU and static 1–3-word calldata profile, adding token amounts,
+Unix timestamps rendered in UTC and signed enum mappings. Version `02` uses the
+separate signature domain `QRL-CONTRACT-DESCRIPTOR-V2` and a 183-byte body budget.
+Amounts are bound to authenticated token metadata and its actual token address;
+only amount descriptors may coexist with that metadata. See
+[CONTRACT_FORMATS.md](doc/CONTRACT_FORMATS.md) for wire fields, limits and examples.

@@ -152,3 +152,11 @@ add_executable(test_signed_metadata test_signed_metadata.c ../src/signed_metadat
 target_include_directories(test_signed_metadata BEFORE PRIVATE mocks/metadata)
 target_link_libraries(test_signed_metadata PRIVATE cmocka gcov)
 add_test(test_signed_metadata test_signed_metadata)
+
+add_library(contract_format ../src/ui/contract_format.c)
+target_link_libraries(contract_format PUBLIC contract_call tx_format address_format hashes)
+target_link_libraries(test_transaction_review PRIVATE contract_format)
+target_link_libraries(test_transaction_review_nano PRIVATE contract_format)
+add_executable(test_contract_formats test_contract_formats.c)
+target_link_libraries(test_contract_formats PRIVATE contract_format cmocka gcov)
+add_test(test_contract_formats test_contract_formats)

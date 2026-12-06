@@ -1,6 +1,7 @@
 #include "provide_contract_descriptor.h"
 
 #include "signed_metadata.h"
+#include <string.h>
 #include "globals.h"
 #include "request_context.h"
 #include "io.h"
@@ -27,16 +28,19 @@ _Static_assert(sizeof(ISSUER_KEY) == SIGNED_METADATA_PUBLIC_KEY_LEN,
 
 _Static_assert(sizeof(CONTRACT_DESCRIPTOR_DOMAIN) - 1 <= SIGNED_METADATA_MAX_DOMAIN_LEN,
                "metadata domain exceeds verifier workspace");
+_Static_assert(sizeof(CONTRACT_DESCRIPTOR_V2_DOMAIN) - 1 <= SIGNED_METADATA_MAX_DOMAIN_LEN,
+               "V2 metadata domain exceeds verifier workspace");
 _Static_assert(CONTRACT_DESCRIPTOR_BODY_MAX <= SIGNED_METADATA_MAX_BODY_LEN,
                "metadata body exceeds verifier workspace");
 
 static uint16_t verify_metadata(const uint8_t *data, size_t len, size_t body_len) {
-    static const char domain[] = CONTRACT_DESCRIPTOR_DOMAIN;
+    const char *domain = data[0] == CONTRACT_DESCRIPTOR_VERSION_V2 ? CONTRACT_DESCRIPTOR_V2_DOMAIN
+                                                                   : CONTRACT_DESCRIPTOR_DOMAIN;
     if (body_len > CONTRACT_DESCRIPTOR_BODY_MAX) return SW_CONTRACT_DESCRIPTOR_UNTRUSTED;
     return signed_metadata_verify(ISSUER_KEY,
                                   sizeof(ISSUER_KEY),
                                   domain,
-                                  sizeof(domain) - 1,
+                                  strlen(domain),
                                   data,
                                   len,
                                   body_len)
@@ -61,8 +65,7 @@ static int abort_metadata(uint16_t sw) {
 int handler_provide_contract_descriptor(const uint8_t *data, size_t len, uint8_t p1, uint8_t p2) {
     if (p1 != 0 || p2 != 0) return abort_metadata(SW_WRONG_P1P2);
     if (G_context.req_type != CONFIRM_TRANSACTION || G_context.state != STATE_RECEIVING ||
-        G_context.tx_info.stream.total_len != 0 || G_context.tx_info.token_metadata.verified ||
-        G_context.tx_info.contract_descriptor.verified)
+        G_context.tx_info.stream.total_len != 0 || G_context.tx_info.contract_descriptor.verified)
         return abort_metadata(SW_BAD_STATE);
 
     contract_descriptor_t *descriptor = &G_context.tx_info.contract_descriptor;
@@ -74,6 +77,8 @@ int handler_provide_contract_descriptor(const uint8_t *data, size_t len, uint8_t
     if (status != SW_OK) {
         return abort_metadata(status);
     }
+    if (G_context.tx_info.token_metadata.verified && !contract_descriptor_uses_token(descriptor))
+        return abort_metadata(SW_BAD_STATE);
     descriptor->verified = true;
     return io_send_sw(SW_OK);
 }

@@ -67,3 +67,11 @@ add_executable(fuzz_contract_call fuzz_contract_call.c)
 target_compile_options(fuzz_contract_call PRIVATE ${FUZZ_COMPILE_FLAGS} -fno-sanitize-recover=undefined)
 target_link_options(fuzz_contract_call PRIVATE ${FUZZ_LINK_FLAGS})
 target_link_libraries(fuzz_contract_call PRIVATE contract_call)
+
+# The actual SDK-free formatter and its real checksum dependencies are instrumented too.
+add_library(contract_format ../src/ui/contract_format.c ../src/address_format.c
+    ../src/mldsa87/shake256.c ../src/mldsa87/keccakf.c)
+target_include_directories(contract_format PUBLIC ../src ../src/ui ../src/mldsa87)
+target_compile_options(contract_format PRIVATE ${FUZZ_COMPILE_FLAGS} -fno-sanitize-recover=undefined)
+target_link_libraries(contract_format PUBLIC contract_call txformat)
+target_link_libraries(fuzz_contract_call PRIVATE contract_format)

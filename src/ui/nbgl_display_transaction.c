@@ -37,6 +37,7 @@
 #include "validate.h"
 #include "menu.h"
 #include "address.h"
+#include "contract_format.h"
 
 // "Q", the address in hex and a NUL.
 #define ADDRESS_TEXT_SIZE (1 + ADDRESS_SIZE * 2 + 1)
@@ -124,17 +125,12 @@ static uint16_t format_contract_argument(const zond_tx_t *tx,
                                          const contract_descriptor_t *descriptor,
                                          size_t i) {
     const contract_field_t *field = &descriptor->fields[i];
-    const uint8_t *word = abi_arg(tx->data, i);
     char *value = g_contract_values[i];
     const size_t size = sizeof(g_contract_values[i]);
-    if (field->kind == CONTRACT_FIELD_ADDRESS) {
-        if (!format_checksummed_address(word, value, size)) return SW_DISPLAY_ADDRESS_FAIL;
-    } else if (field->kind == CONTRACT_FIELD_UINT256) {
-        if (!uint8_array_to_decimal(word + ABI_UINT256_OFFSET, MAX_FIELD_SIZE, value, size))
-            return SW_DISPLAY_AMOUNT_FAIL;
-    } else {
-        strcpy(value, word[ABI_WORD_LEN - 1] ? "true" : "false");
-    }
+    if (!contract_format_value(tx, descriptor, &G_context.tx_info.token_metadata, i, value, size))
+        return field->kind == CONTRACT_FIELD_ADDRESS ? SW_DISPLAY_ADDRESS_FAIL
+                                                     : SW_DISPLAY_AMOUNT_FAIL;
+
 #ifndef SCREEN_SIZE_WALLET
     // Nano truncates long titles, including their pagination suffix.
     // Keep a short device title and show the complete attested label in the value.
@@ -146,6 +142,11 @@ static uint16_t format_contract_argument(const zond_tx_t *tx,
     value[label_len] = '\n';
     snprintf(g_contract_labels[i], sizeof(g_contract_labels[i]), "Arg %u", (unsigned) (i + 1));
 #else
+    // Keep the timezone together instead of splitting "U" and "TC" on Flex.
+    if (field->kind == CONTRACT_FIELD_DATETIME) {
+        char *zone = strrchr(value, ' ');
+        if (zone != NULL) *zone = '\n';
+    }
     // Numbered labels cannot impersonate device fields such as From or Max fees.
     snprintf(g_contract_labels[i],
              sizeof(g_contract_labels[i]),
@@ -219,7 +220,9 @@ int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx) {
     const bool is_contract_creation = (tx->to_len == 0);
     const bool is_contract = G_context.tx_info.contract_call;
     const contract_descriptor_t *descriptor = &G_context.tx_info.contract_descriptor;
-    if (is_contract && (is_blind_signed || !contract_call_matches(tx, descriptor))) {
+    if (is_contract &&
+        (is_blind_signed || !contract_call_matches(tx, descriptor) ||
+         !contract_call_metadata_matches(tx, descriptor, &G_context.tx_info.token_metadata))) {
         return abort_display(SW_BAD_STATE);
     }
     const token_call_t *token = &G_context.tx_info.token_call;
