@@ -66,3 +66,8 @@ add_executable(fuzz_typed_data fuzz_typed_data.c)
 target_compile_options(fuzz_typed_data PRIVATE ${FUZZ_COMPILE_FLAGS} -fno-sanitize-recover=undefined)
 target_link_options(fuzz_typed_data PRIVATE ${FUZZ_LINK_FLAGS})
 target_link_libraries(fuzz_typed_data PUBLIC typeddata)
+
+add_executable(fuzz_typed_filters fuzz_typed_filters.c)
+target_compile_options(fuzz_typed_filters PRIVATE ${FUZZ_COMPILE_FLAGS} -fno-sanitize-recover=undefined)
+target_link_options(fuzz_typed_filters PRIVATE ${FUZZ_LINK_FLAGS})
+target_link_libraries(fuzz_typed_filters PUBLIC typeddata)

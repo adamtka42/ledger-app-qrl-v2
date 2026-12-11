@@ -25,6 +25,22 @@
  */
 #define SW_TOKEN_METADATA_NO_ISSUER 0x6A88
 /**
+ * Status word for malformed, duplicate or excessive typed-data format records.
+ */
+#define SW_TYPED_FILTER_INVALID 0x6A96
+/**
+ * Status word for a failed typed-data format record signature.
+ */
+#define SW_TYPED_FILTER_UNTRUSTED 0x6A97
+/**
+ * Status word for no configured typed-data format authority.
+ */
+#define SW_TYPED_FILTER_NO_ISSUER 0x6A98
+/**
+ * Status word for formats that do not match the typed message or token metadata.
+ */
+#define SW_TYPED_FILTER_MISMATCH 0x6A99
+/**
  * Status word for denied by user.
  */
 #define SW_DENY 0x6985

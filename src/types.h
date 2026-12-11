@@ -24,7 +24,8 @@ typedef enum {
     VERIFY_MSG = 0x07,              /// verify message with BIP32 path
     SIGN_PERSONAL_MESSAGE = 0x08,   /// sign reviewed QRL personal-sign text
     PROVIDE_TOKEN_METADATA = 0x0A,  /// authenticated token symbol and decimals
-    SIGN_TYPED_DATA = 0x0C          /// sign reviewed QRL typed structured data v1
+    SIGN_TYPED_DATA = 0x0C,         /// sign reviewed QRL typed structured data v1
+    PROVIDE_TYPED_FILTER = 0x13     /// authenticated formatting of a typed message field
 } command_e;
 /**
  * Enumeration with parsing state.

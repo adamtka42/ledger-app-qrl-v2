@@ -5,6 +5,7 @@
 
 #include "address_format.h"
 #include "keccak256.h"
+#include "typed_data_filters.h"
 
 static void hash_bytes(const uint8_t *bytes, size_t length, uint8_t digest[32]) {
     keccak256_ctx hash;
@@ -425,9 +426,11 @@ __attribute__((noinline)) static bool add_header(typed_data_t *data,
                                                  const char *path,
                                                  bool element,
                                                  const char *detail) {
+    if (data->hash_only) return true;
     if (data->value_count == UINT8_MAX) return false;
     const unsigned number = ++data->value_count;
-    char type[TYPED_DATA_MAX_NAME + 3], description[TYPED_DATA_MAX_PATH + 64], label[20];
+    char type[TYPED_DATA_MAX_NAME + 3],
+        description[TYPED_DATA_MAX_PATH + 2 * TYPED_DATA_MAX_NAME + 64], label[20];
     if (!typed_data_name(data, field->type_name, type, sizeof(type))) return false;
     if (element && field->array) type[strlen(type) - 2] = '\0';
     snprintf(description, sizeof(description), "%s\n%s%s", path, type, detail);
@@ -438,15 +441,36 @@ __attribute__((noinline)) static bool add_header(typed_data_t *data,
 static bool add_field(typed_data_t *data,
                       const typed_field_t *field,
                       const char *path,
-                      char *value,
-                      size_t value_length,
+                      char *value_text,
+                      size_t value_size,
                       size_t raw_length) {
-    char detail[24] = "";
+    if (data->hash_only) return true;
+    const typed_filter_t *filter = typed_filter_for_field(data, field);
+    if (filter != NULL &&
+        !typed_filter_format(data,
+                             filter,
+                             data->payload + data->value_offset[field - data->fields],
+                             value_text,
+                             value_size))
+        return false;
+    char detail[64] = "";
     if (field->kind == TYPED_STRING || field->kind == TYPED_BYTES)
         snprintf(detail, sizeof(detail), ", %u bytes", (unsigned) raw_length);
+    if (filter != NULL) {
+        size_t used = strlen(detail);
+        int n = snprintf(detail + used, sizeof(detail) - used, "\n%s", filter->label);
+        if (n < 0 || (size_t) n >= sizeof(detail) - used) return false;
+    }
     if (!add_header(data, "Field", field, path, true, detail)) return false;
-    const char *leaf_name = strrchr(path, '.');
-    return review_parts(data, leaf_name != NULL ? leaf_name + 1 : path, value, value_length);
+    char title[20];
+    const char *leaf = strrchr(path, '.');
+    if (filter != NULL) snprintf(title, sizeof(title), "Value %u", data->value_count);
+    return review_parts(data,
+                        filter != NULL ? title
+                        : leaf != NULL ? leaf + 1
+                                       : path,
+                        value_text,
+                        strlen(value_text));
 }
 
 /* Paths of empty strings that the domain may not contain. */
@@ -524,7 +548,7 @@ static bool value_word(typed_data_t *data,
         memcpy(word, bytes, TYPED_DATA_WORD_LEN);
         decimal(bytes, negative, display);
     }
-    return add_field(data, field, path, display, strlen(display), length);
+    return add_field(data, field, path, display, sizeof(display), length);
 }
 
 static bool append_path(char path[TYPED_DATA_MAX_PATH], const char *name, bool index) {
@@ -629,6 +653,7 @@ bool typed_data_finish(typed_data_t *data, typed_data_page_length_t page_length)
     data->cursor = 0;
     data->review_page_length = page_length;
     if (!schema(data)) return false;
+    hash_bytes(data->payload, data->cursor, data->schema_hash);
     /* 0x19 0x01, the domain separator and the message hash. */
     enum {
         PREIMAGE_DOMAIN = 2,
@@ -638,6 +663,7 @@ bool typed_data_finish(typed_data_t *data, typed_data_page_length_t page_length)
     uint8_t preimage[PREIMAGE_LEN] = {0x19, 0x01};
     char path[TYPED_DATA_MAX_PATH] = "domain";
     if (!struct_hash(data, data->domain_type, path, 1, preimage + PREIMAGE_DOMAIN)) return false;
+    memcpy(data->domain_hash, preimage + PREIMAGE_DOMAIN, sizeof(data->domain_hash));
     strcpy(path, "message");
     if (!struct_hash(data, data->primary_type, path, 1, preimage + PREIMAGE_MESSAGE) ||
         data->cursor != data->received_len)

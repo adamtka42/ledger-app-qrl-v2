@@ -1,3 +1,4 @@
+#include "provide_typed_filter.h"
 /*****************************************************************************
  *   Ledger App Boilerplate.
  *   (c) 2020 Ledger SAS.
@@ -78,6 +79,8 @@ int apdu_dispatcher(const command_t *cmd) {
             buf.offset = 0;
 
             return handler_get_public_key(&buf, (bool) cmd->p1);
+        case PROVIDE_TYPED_FILTER:
+            return handler_provide_typed_filter(cmd->data, cmd->lc, cmd->p1, cmd->p2);
         case SIGN_TYPED_DATA:
             buf.ptr = cmd->data;
             buf.size = cmd->lc;

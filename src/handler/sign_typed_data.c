@@ -43,7 +43,8 @@ int handler_sign_typed_data(buffer_t *data, uint8_t p1, uint8_t p2) {
     if (session->received_len != session->expected_len)
         return abort_typed_data(SW_WRONG_DATA_LENGTH);
     if (!typed_data_session_finish(session, ui_typed_data_page_length))
-        return abort_typed_data(SW_TYPED_DATA_INVALID);
+        return abort_typed_data(session->filter_count ? SW_TYPED_FILTER_MISMATCH
+                                                      : SW_TYPED_DATA_INVALID);
     G_context.state = STATE_PARSED;
     return ui_display_typed_data();
 }

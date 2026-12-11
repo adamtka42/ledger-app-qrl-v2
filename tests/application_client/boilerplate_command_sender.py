@@ -1,5 +1,5 @@
 from enum import IntEnum
-from typing import Generator, List, Optional
+from typing import Generator, List, Optional, Sequence
 from contextlib import contextmanager
 
 from ragger.backend.interface import BackendInterface, RAPDU
@@ -31,9 +31,14 @@ class InsType(IntEnum):
     SIGN_TX        = 0x06
     SIGN_PERSONAL_MESSAGE = 0x08
     PROVIDE_TOKEN_METADATA = 0x0A
+    PROVIDE_TYPED_FILTER = 0x13
     SIGN_TYPED_DATA = 0x0C
 
 class Errors(IntEnum):
+    SW_TYPED_FILTER_INVALID = 0x6A96
+    SW_TYPED_FILTER_UNTRUSTED = 0x6A97
+    SW_TYPED_FILTER_NO_ISSUER = 0x6A98
+    SW_TYPED_FILTER_MISMATCH = 0x6A99
     SW_MESSAGE_INVALID         = 0x6A80
     SW_TYPED_DATA_INVALID      = 0x6A80
     SW_TOKEN_METADATA_INVALID  = 0x6A80
@@ -139,7 +144,8 @@ class BoilerplateCommandSender:
 
     @contextmanager
     def sign_typed_data(self, path: str, payload: bytes,
-                        token_metadata: Optional[bytes] = None) -> Generator[None, None, None]:
+                        token_metadata: Optional[bytes] = None, *,
+                        filters: Sequence[bytes] = ()) -> Generator[None, None, None]:
         """Send a QRL schema-and-values payload; review happens on the final APDU.
 
         Token metadata, needed to clear-sign a token permit, goes before the payload."""
@@ -148,6 +154,9 @@ class BoilerplateCommandSender:
         if token_metadata is not None:
             self.backend.exchange(cla=CLA, ins=InsType.PROVIDE_TOKEN_METADATA,
                                   p1=0, p2=0, data=token_metadata)
+        for record in filters:
+            self.backend.exchange(cla=CLA, ins=InsType.PROVIDE_TYPED_FILTER,
+                                  p1=0, p2=0, data=record)
         chunks = split_message(payload, MAX_APDU_LEN)
         if not chunks:
             raise ValueError("Typed data requires a nonempty schema-and-values payload")

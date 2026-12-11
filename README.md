@@ -147,3 +147,7 @@ would remove this trade-off rather than shrink it. We are tracking Ledger's SDK
 development and will upgrade this app as we are able.  Likewise, as we stress-test
 the app, we may find further optimisations that reduce writes or be better placed
 to estimate a "you get N signatures" number.
+
+Authenticated typed-data field formatting is documented in
+[doc/TYPED_DATA_FILTERS.md](doc/TYPED_DATA_FILTERS.md); a manual Speculos example is
+[examples/typed_formats.py](examples/typed_formats.py).

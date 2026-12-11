@@ -4,9 +4,9 @@
 
 #include "address_format.h"
 #include "tx_format.h"
+#include "datetime_format.h"
 
-#define SECONDS_PER_DAY 86400u
-#define FIELD_COUNT     5
+#define FIELD_COUNT 5
 
 enum { FIELD_OWNER, FIELD_SPENDER, FIELD_VALUE, FIELD_NONCE, FIELD_DEADLINE };
 
@@ -74,11 +74,6 @@ static bool domain_is_token(const typed_data_t *data, const token_metadata_t *me
            memcmp(contract, metadata->contract, ADDRESS_LENGTH) == 0;
 }
 
-static void two_digits(char *out, unsigned value) {
-    out[0] = (char) ('0' + value / 10);
-    out[1] = (char) ('0' + value % 10);
-}
-
 bool permit_format_deadline(const uint8_t word[ABI_WORD_LEN], char *out, size_t size) {
     /* The uint256 maximum is the conventional deadline of a permit that never
      * expires. Any other late value is finite and is not presented as one. */
@@ -97,37 +92,7 @@ bool permit_format_deadline(const uint8_t word[ABI_WORD_LEN], char *out, size_t 
         memcpy(out, late, sizeof(late));
         return true;
     }
-    /* Long division by one day keeps every intermediate value within 32 bits. */
-    uint32_t days = 0, seconds = 0;
-    for (size_t i = 0; i < sizeof(last); i++) {
-        const uint32_t part = (seconds << 8) | value[i];
-        days = (days << 8) | (part / SECONDS_PER_DAY);
-        seconds = part % SECONDS_PER_DAY;
-    }
-    /* Civil date from days since 1970-01-01 (proleptic Gregorian calendar), after
-     * Howard Hinnant's civil_from_days: 719468 days from 0000-03-01 to the epoch,
-     * 146097 days in a 400-year era. */
-    const uint32_t shifted = days + 719468u;
-    const uint32_t era = shifted / 146097u;
-    const uint32_t day_of_era = shifted - era * 146097u;
-    const uint32_t year_of_era =
-        (day_of_era - day_of_era / 1460u + day_of_era / 36524u - day_of_era / 146096u) / 365u;
-    const uint32_t day_of_year =
-        day_of_era - (365u * year_of_era + year_of_era / 4u - year_of_era / 100u);
-    const uint32_t month_index = (5u * day_of_year + 2u) / 153u;
-    const uint32_t day = day_of_year - (153u * month_index + 2u) / 5u + 1u;
-    const uint32_t month = month_index < 10u ? month_index + 3u : month_index - 9u;
-    const uint32_t year = year_of_era + era * 400u + (month <= 2u ? 1u : 0u);
-
-    memcpy(out, "0000-00-00 00:00:00 UTC", PERMIT_DEADLINE_MAX_LEN);
-    two_digits(out, year / 100u);
-    two_digits(out + 2, year % 100u);
-    two_digits(out + 5, month);
-    two_digits(out + 8, day);
-    two_digits(out + 11, seconds / 3600u);
-    two_digits(out + 14, seconds / 60u % 60u);
-    two_digits(out + 17, seconds % 60u);
-    return true;
+    return format_utc_datetime(word, out, size);
 }
 
 static bool format_limit(const uint8_t *value,

@@ -4,6 +4,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+struct typed_filter_context_s;
+struct typed_filter_set_s;
+
 /* QRL Typed Structured Data v1, using 64-byte VM words and Keccak-256. */
 #define TYPED_DATA_MAX_PAYLOAD  4096
 #define TYPED_DATA_MAX_TYPES    8
@@ -69,6 +72,10 @@ typedef struct {
     /* Payload offset of the most recent primitive value read for each field. */
     uint16_t value_offset[TYPED_DATA_MAX_FIELDS];
     uint8_t digest[32];
+    uint8_t schema_hash[32];
+    uint8_t domain_hash[32];
+    const struct typed_filter_context_s *filters;
+    bool hash_only;
     uint32_t expected_len;
     size_t received_len;
     size_t cursor;
