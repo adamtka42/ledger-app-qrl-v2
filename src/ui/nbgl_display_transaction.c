@@ -38,35 +38,26 @@
 #include "menu.h"
 #include "address.h"
 
-// "Q", the address in hex and a NUL.
-#define ADDRESS_TEXT_SIZE (1 + ADDRESS_SIZE * 2 + 1)
-
-static char g_from_address[ADDRESS_TEXT_SIZE];
-static char g_amount[TX_FORMAT_MAX_AMOUNT_LEN + TOKEN_SYMBOL_MAX + 2];
-static char g_to_address[ADDRESS_TEXT_SIZE];
-static char g_token_contract[ADDRESS_TEXT_SIZE];
 static char g_max_fees[TX_FORMAT_MAX_AMOUNT_LEN + 5];
 static char g_chain_id[TX_FORMAT_MAX_DECIMAL_DIGITS + 1];
 static char g_nonce[21];
 static char g_gas_limit[21];
 static char g_gas_tip_cap[TX_FORMAT_MAX_AMOUNT_LEN + 5];
 static char g_tx_hash[65];
-static char g_contract_values[CONTRACT_CALL_MAX_FIELDS]
-                             [CONTRACT_CALL_LABEL_MAX + 1 + ADDRESS_SIZE * 2 + 2];
-static char g_contract_labels[CONTRACT_CALL_MAX_FIELDS][CONTRACT_CALL_LABEL_MAX + 4];
-
-// Maximum review fields: From/Owner, Amount/Spending limit, To/Spender or Operation, Token
-// contract, Chain ID, Gas limit, Priority fee / gas, Max fees, Nonce, Transaction hash.
-// Contract calls add Operation and up to three numbered arguments to native fields.
-// NFT transfers show From, NFT owner, To, Collection, NFT contract, Token ID and Quantity.
-enum { MAX_REVIEW_PAIRS = 10 + CONTRACT_CALL_MAX_FIELDS, NFT_REVIEW_PAIRS = 13 };
-_Static_assert(NFT_REVIEW_PAIRS <= MAX_REVIEW_PAIRS, "NFT review does not fit");
-// NFT reviews borrow the contract argument buffers; the two flows are exclusive.
-enum { NFT_VALUE_OWNER, NFT_VALUE_TOKEN_ID, NFT_VALUE_QUANTITY };
-_Static_assert(CONTRACT_CALL_MAX_FIELDS > NFT_VALUE_QUANTITY &&
-                   sizeof(g_contract_values[0]) > TX_FORMAT_MAX_DECIMAL_DIGITS &&
-                   sizeof(g_contract_values[0]) >= sizeof(g_from_address),
-               "NFT values do not fit the contract argument buffers");
+// From, optional NFT owner, To, Collection, NFT contract, two rows per item,
+// receiver data and six common rows including the optional nonce and hash.
+enum {
+    NFT_REVIEW_PAIRS = 5 + 2 * NFT_BATCH_MAX + 1 + 6,
+    CONTRACT_REVIEW_PAIRS = 10 + CONTRACT_CALL_MAX_FIELDS,
+    MAX_REVIEW_PAIRS =
+        NFT_REVIEW_PAIRS > CONTRACT_REVIEW_PAIRS ? NFT_REVIEW_PAIRS : CONTRACT_REVIEW_PAIRS
+};
+_Static_assert(NFT_BATCH_MAX == 4, "Update the numbered NFT review labels");
+static const char *const ID_LABELS[] = {"Token ID 1", "Token ID 2", "Token ID 3", "Token ID 4"};
+static const char *const QUANTITY_LABELS[] = {"Quantity 1",
+                                              "Quantity 2",
+                                              "Quantity 3",
+                                              "Quantity 4"};
 _Static_assert(ADDRESS_SIZE == ADDRESS_LENGTH, "calldata addresses are full account addresses");
 static nbgl_contentTagValue_t pairs[MAX_REVIEW_PAIRS];
 static nbgl_contentTagValueList_t pairList;
@@ -101,16 +92,18 @@ static size_t approval_mode(const token_call_t *token) {
     return APPROVAL_LIMITED;
 }
 
-enum { NFT_SEND, NFT_APPROVE, NFT_REVOKE, NFT_APPROVE_ALL, NFT_REVOKE_ALL };
+enum { NFT_SEND, NFT_BATCH, NFT_APPROVE, NFT_REVOKE, NFT_APPROVE_ALL, NFT_REVOKE_ALL };
 static const approval_titles_t NFT_TITLES[] = {
 #ifdef TOKEN_METADATA_TEST_KEY
     [NFT_SEND] = {"TEST NFT transfer", "Send NFT"},
+    [NFT_BATCH] = {"TEST NFT batch", "Send NFT batch"},
     [NFT_APPROVE] = {"TEST NFT approval", "Approve NFT"},
     [NFT_REVOKE] = {"TEST revoke NFT approval", "Revoke NFT\napproval"},
     [NFT_APPROVE_ALL] = {"TEST approve NFT collection", "Approve entire\nNFT collection"},
     [NFT_REVOKE_ALL] = {"TEST revoke NFT collection", "Revoke NFT\ncollection approval"},
 #else
     [NFT_SEND] = {"Send NFT", "Send NFT"},
+    [NFT_BATCH] = {"Send NFT batch", "Send NFT batch"},
     [NFT_APPROVE] = {"Approve NFT", "Approve NFT"},
     [NFT_REVOKE] = {"Revoke NFT approval", "Revoke NFT\napproval"},
     [NFT_APPROVE_ALL] = {"Approve entire NFT collection", "Approve entire\nNFT collection"},
@@ -122,25 +115,7 @@ static size_t nft_title_mode(const nft_call_t *nft) {
     if (nft->kind == NFT_CALL_APPROVE)
         return nft_call_is_approval_revocation(nft) ? NFT_REVOKE : NFT_APPROVE;
     if (nft->kind == NFT_CALL_APPROVE_ALL) return nft->approved ? NFT_APPROVE_ALL : NFT_REVOKE_ALL;
-    return NFT_SEND;
-}
-
-// The NFT values a review shows next to the shared address rows: the owner when
-// it is not the signer, the token ID and the quantity.
-static uint16_t format_nft_values(const nft_call_t *nft, bool show_owner) {
-    char *owner = g_contract_values[NFT_VALUE_OWNER];
-    char *token_id = g_contract_values[NFT_VALUE_TOKEN_ID];
-    char *quantity = g_contract_values[NFT_VALUE_QUANTITY];
-    const size_t size = sizeof(g_contract_values[0]);
-    if (show_owner && !format_checksummed_address(nft->owner, owner, size))
-        return SW_DISPLAY_ADDRESS_FAIL;
-    if (nft->kind != NFT_CALL_APPROVE_ALL &&
-        !uint8_array_to_decimal(nft->token_id, sizeof(nft->token_id), token_id, size))
-        return SW_DISPLAY_AMOUNT_FAIL;
-    if (nft->has_quantity &&
-        !uint8_array_to_decimal(nft->quantity, sizeof(nft->quantity), quantity, size))
-        return SW_DISPLAY_AMOUNT_FAIL;
-    return SW_OK;
+    return nft->batch_count ? NFT_BATCH : NFT_SEND;
 }
 
 static void bytes_to_lower_hex(const uint8_t *bytes, size_t len, char *out) {
@@ -150,6 +125,37 @@ static void bytes_to_lower_hex(const uint8_t *bytes, size_t len, char *out) {
         out[2 * i + 1] = hex[bytes[i] & 0x0f];
     }
     out[2 * len] = '\0';
+}
+
+static uint16_t format_nft_values(const nft_call_t *nft, bool show_owner, tx_review_values_t *out) {
+    if (show_owner &&
+        !format_checksummed_address(nft->owner, out->nft.owner, sizeof(out->nft.owner)))
+        return SW_DISPLAY_ADDRESS_FAIL;
+    if (nft->kind == NFT_CALL_APPROVE_ALL) return SW_OK;
+    const size_t count = nft->batch_count ? nft->batch_count : 1;
+    if (count > NFT_BATCH_MAX || nft->token_id == NULL ||
+        (nft->batch_count && nft->quantity == NULL))
+        return SW_BAD_STATE;
+    for (size_t i = 0; i < count; i++) {
+        if (!uint8_array_to_decimal(nft->token_id + i * ABI_WORD_LEN,
+                                    MAX_FIELD_SIZE,
+                                    out->nft.ids[i],
+                                    UINT256_TEXT_SIZE) ||
+            (nft->quantity != NULL && !uint8_array_to_decimal(nft->quantity + i * ABI_WORD_LEN,
+                                                              MAX_FIELD_SIZE,
+                                                              out->nft.quantities[i],
+                                                              UINT256_TEXT_SIZE)))
+            return SW_DISPLAY_AMOUNT_FAIL;
+    }
+    if (nft->receiver_data_len) {
+        if (nft->receiver_data == NULL || nft->receiver_data_len > NFT_RECEIVER_DATA_MAX)
+            return SW_BAD_STATE;
+        char *hex_data = out->nft.receiver_data;
+        hex_data[0] = '0';
+        hex_data[1] = 'x';
+        bytes_to_lower_hex(nft->receiver_data, nft->receiver_data_len, hex_data + 2);
+    }
+    return SW_OK;
 }
 
 // The token amount, scaled by the decimals of its signed metadata. An unlimited
@@ -170,14 +176,15 @@ static bool format_token_amount(const token_call_t *token,
 }
 
 // Argument i of a described contract call, typed as its descriptor says, with
-// its label in g_contract_labels[i] and its value in g_contract_values[i].
+// its label in out->regular.labels[i] and its value in out->regular.values[i].
 static uint16_t format_contract_argument(const zond_tx_t *tx,
                                          const contract_descriptor_t *descriptor,
-                                         size_t i) {
+                                         size_t i,
+                                         tx_review_values_t *out) {
     const contract_field_t *field = &descriptor->fields[i];
     const uint8_t *word = abi_arg(tx->data, i);
-    char *value = g_contract_values[i];
-    const size_t size = sizeof(g_contract_values[i]);
+    char *value = out->regular.values[i];
+    const size_t size = sizeof(out->regular.values[i]);
     if (field->kind == CONTRACT_FIELD_ADDRESS) {
         if (!format_checksummed_address(word, value, size)) return SW_DISPLAY_ADDRESS_FAIL;
     } else if (field->kind == CONTRACT_FIELD_UINT256) {
@@ -195,11 +202,11 @@ static uint16_t format_contract_argument(const zond_tx_t *tx,
     memmove(value + label_len + 1, value, value_len + 1);
     memcpy(value, field->label, label_len);
     value[label_len] = '\n';
-    snprintf(g_contract_labels[i], sizeof(g_contract_labels[i]), "Arg %u", (unsigned) (i + 1));
+    snprintf(out->regular.labels[i], sizeof(out->regular.labels[i]), "Arg %u", (unsigned) (i + 1));
 #else
     // Numbered labels cannot impersonate device fields such as From or Max fees.
-    snprintf(g_contract_labels[i],
-             sizeof(g_contract_labels[i]),
+    snprintf(out->regular.labels[i],
+             sizeof(out->regular.labels[i]),
              "%u. %s",
              (unsigned) (i + 1),
              field->label);
@@ -258,9 +265,100 @@ void print_tx_utils(zond_tx_t *tx) {
     PRINTF("================\n");
 }
 
+// Keep the temporary text off the stack during address derivation and signing.
+__attribute__((noinline)) static uint16_t prepare_review_values(const zond_tx_t *tx,
+                                                                bool show_nft_owner) {
+    transaction_ctx_t *info = &G_context.tx_info;
+    const token_call_t *token = &info->token_call;
+    const token_metadata_t *metadata = &info->token_metadata;
+    const nft_call_t *nft = &info->nft_call;
+    const bool is_token = token->kind != TOKEN_CALL_NONE;
+    const bool is_nft = nft->kind != NFT_CALL_NONE;
+    const bool is_contract_creation = tx->to_len == 0;
+    tx_review_values_t prepared = {0};
+    tx_review_values_t *out = &prepared;
+
+    // Format from address
+    if (!format_checksummed_address(G_context.address, out->from, sizeof(out->from))) {
+        return SW_DISPLAY_ADDRESS_FAIL;
+    }
+
+    // Format amount
+    char amount[TX_FORMAT_MAX_AMOUNT_LEN] = {0};
+    if (!is_nft) {
+        const bool amount_ok =
+            is_token ? format_token_amount(token, metadata, amount, sizeof(amount))
+                     : format_qrl_amount(tx->value, tx->value_len, amount, sizeof(amount));
+        if (!amount_ok) return SW_DISPLAY_AMOUNT_FAIL;
+        PRINTF("amount %s\n", amount);
+        snprintf(out->regular.amount,
+                 sizeof(out->regular.amount),
+                 "%s %s",
+                 is_token ? metadata->symbol : TOKEN_NATIVE_TICKER,
+                 amount);
+    }
+
+    // An empty recipient creates a contract; it is not the zero address.
+    const uint8_t *to = is_token ? token->target : is_nft ? nft->target : tx->to;
+    if (!is_contract_creation && !format_checksummed_address(to, out->to, sizeof(out->to))) {
+        return SW_DISPLAY_ADDRESS_FAIL;
+    }
+    if ((is_token || is_nft) &&
+        !format_checksummed_address(tx->to, out->contract, sizeof(out->contract))) {
+        return SW_DISPLAY_ADDRESS_FAIL;
+    }
+    PRINTF("to %s\n", out->to);
+
+    // Format max_fees
+    uint8_t fee_product[TX_FORMAT_MAX_INTEGER_BYTES];
+    size_t fee_product_len = sizeof(fee_product);
+    char max_fees[TX_FORMAT_MAX_AMOUNT_LEN] = {0};
+    if (!multiply_uint8_arrays(tx->gas_fee_cap,
+                               tx->gas_fee_cap_len,
+                               tx->gas,
+                               tx->gas_len,
+                               fee_product,
+                               &fee_product_len) ||
+        !format_qrl_amount(fee_product, fee_product_len, max_fees, sizeof(max_fees)))
+        return SW_DISPLAY_AMOUNT_FAIL;
+    PRINTF("max fees %s\n", max_fees);
+    memset(g_max_fees, 0, sizeof(g_max_fees));
+    snprintf(g_max_fees, sizeof(g_max_fees), "QRL %s", max_fees);
+
+    // Setup data to display
+    if (!uint8_array_to_decimal(tx->chain_id, tx->chain_id_len, g_chain_id, sizeof(g_chain_id)) ||
+        !uint8_array_to_decimal(tx->gas, tx->gas_len, g_gas_limit, sizeof(g_gas_limit)) ||
+        !format_qrl_amount(tx->gas_tip_cap, tx->gas_tip_cap_len, amount, sizeof(amount)))
+        return SW_DISPLAY_AMOUNT_FAIL;
+    snprintf(g_gas_tip_cap, sizeof(g_gas_tip_cap), "QRL %s", amount);
+
+    if (is_nft) {
+        const uint16_t sw = format_nft_values(nft, show_nft_owner, out);
+        if (sw != SW_OK) return sw;
+    } else if (info->contract_call) {
+        for (size_t i = 0; i < info->contract_descriptor.field_count; i++) {
+            const uint16_t sw = format_contract_argument(tx, &info->contract_descriptor, i, out);
+            if (sw != SW_OK) return sw;
+        }
+    }
+
+    if (N_storage.display_nonce &&
+        !uint8_array_to_decimal(tx->nonce, tx->nonce_len, g_nonce, sizeof(g_nonce)))
+        return SW_DISPLAY_AMOUNT_FAIL;
+
+    // Last use of tx and of every slice borrowed from its calldata. Publish all
+    // strings together, keeping the already finalized signing digest separate.
+    info->nft_call.owner = NULL;
+    info->nft_call.target = NULL;
+    info->nft_call.token_id = NULL;
+    info->nft_call.quantity = NULL;
+    info->nft_call.receiver_data = NULL;
+    info->review = prepared;
+    return SW_OK;
+}
+
 // Public function to start the transaction review
 // - Check if the app is in the right state for transaction review
-// - Format the amount and address strings in g_amount and g_to_address
 // - Display the first screen of the transaction review
 // - Display a warning if the transaction is blind-signed
 int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx) {
@@ -274,7 +372,6 @@ int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx) {
         return abort_display(SW_BAD_STATE);
     }
     const token_call_t *token = &G_context.tx_info.token_call;
-    const token_metadata_t *metadata = &G_context.tx_info.token_metadata;
     const bool is_token = token->kind != TOKEN_CALL_NONE;
     const bool is_approval = token->kind == TOKEN_CALL_APPROVE;
     const nft_call_t *nft = &G_context.tx_info.nft_call;
@@ -283,7 +380,9 @@ int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx) {
     const bool is_nft_transfer = nft->kind == NFT_CALL_TRANSFER;
     // Clearing a single approval names no spender; revoking an operator still does.
     const bool is_nft_revocation = nft_call_is_approval_revocation(nft);
-    if (is_nft && (is_blind_signed || is_token || is_contract || !collection->verified)) {
+    if (is_nft && (is_blind_signed || is_token || is_contract || !collection->verified ||
+                   nft->target == NULL || (is_nft_transfer && nft->owner == NULL) ||
+                   (!is_nft_transfer && (nft->batch_count || nft->receiver_data_len)))) {
         return abort_display(SW_BAD_STATE);
     }
     const char *review_title = "Review transaction\n";
@@ -335,69 +434,15 @@ int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx) {
     }
     PRINTF("\n");
 
-    // Format from address
-    memset(g_from_address, 0, sizeof(g_from_address));
-    if (!format_checksummed_address(G_context.address, g_from_address, sizeof(g_from_address))) {
-        return abort_display(SW_DISPLAY_ADDRESS_FAIL);
-    }
-
-    // Format amount
-    char amount[TX_FORMAT_MAX_AMOUNT_LEN] = {0};
-    const bool amount_ok =
-        is_token ? format_token_amount(token, metadata, amount, sizeof(amount))
-                 : format_qrl_amount(tx->value, tx->value_len, amount, sizeof(amount));
-    if (!amount_ok) return abort_display(SW_DISPLAY_AMOUNT_FAIL);
-    PRINTF("amount %s\n", amount);
-    memset(g_amount, 0, sizeof(g_amount));
-    snprintf(g_amount,
-             sizeof(g_amount),
-             "%s %s",
-             is_token ? metadata->symbol : TOKEN_NATIVE_TICKER,
-             amount);
-
-    // An empty recipient creates a contract; it is not the zero address.
-    memset(g_to_address, 0, sizeof(g_to_address));
-    const uint8_t *to = is_token ? token->target : is_nft ? nft->target : tx->to;
-    if (!is_contract_creation &&
-        !format_checksummed_address(to, g_to_address, sizeof(g_to_address))) {
-        return abort_display(SW_DISPLAY_ADDRESS_FAIL);
-    }
-    if ((is_token || is_nft) &&
-        !format_checksummed_address(tx->to, g_token_contract, sizeof(g_token_contract))) {
-        return abort_display(SW_DISPLAY_ADDRESS_FAIL);
-    }
-    PRINTF("to %s\n", g_to_address);
-
-    // Format max_fees
-    uint8_t fee_product[TX_FORMAT_MAX_INTEGER_BYTES];
-    size_t fee_product_len = sizeof(fee_product);
-    char max_fees[TX_FORMAT_MAX_AMOUNT_LEN] = {0};
-    if (!multiply_uint8_arrays(tx->gas_fee_cap,
-                               tx->gas_fee_cap_len,
-                               tx->gas,
-                               tx->gas_len,
-                               fee_product,
-                               &fee_product_len) ||
-        !format_qrl_amount(fee_product, fee_product_len, max_fees, sizeof(max_fees)))
-        return abort_display(SW_DISPLAY_AMOUNT_FAIL);
-    PRINTF("max fees %s\n", max_fees);
-    memset(g_max_fees, 0, sizeof(g_max_fees));
-    snprintf(g_max_fees, sizeof(g_max_fees), "QRL %s", max_fees);
-
-    // Setup data to display
-    if (!uint8_array_to_decimal(tx->chain_id, tx->chain_id_len, g_chain_id, sizeof(g_chain_id)) ||
-        !uint8_array_to_decimal(tx->gas, tx->gas_len, g_gas_limit, sizeof(g_gas_limit)) ||
-        !format_qrl_amount(tx->gas_tip_cap, tx->gas_tip_cap_len, amount, sizeof(amount)))
-        return abort_display(SW_DISPLAY_AMOUNT_FAIL);
-    snprintf(g_gas_tip_cap, sizeof(g_gas_tip_cap), "QRL %s", amount);
-
     // An approved operator may move a token it does not hold itself.
     const bool show_nft_owner =
         is_nft_transfer && memcmp(nft->owner, G_context.address, ADDRESS_SIZE) != 0;
-    if (is_nft) {
-        const uint16_t sw = format_nft_values(nft, show_nft_owner);
-        if (sw != SW_OK) return abort_display(sw);
-    }
+    const bool has_quantity = nft->quantity != NULL;
+    const uint16_t sw = prepare_review_values(tx, show_nft_owner);
+    // Publishing the review reuses the storage that held the decoded transaction.
+    tx = NULL;
+    if (sw != SW_OK) return abort_display(sw);
+    const tx_review_values_t *out = &G_context.tx_info.review;
 
     size_t count = 0;
 #define ADD_PAIR(label, text)                   \
@@ -411,46 +456,50 @@ int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx) {
     if (is_nft) {
         // Only an operator grant is always made by the owner: an approved
         // operator may move or approve a token it does not hold itself.
-        ADD_PAIR(nft->kind == NFT_CALL_APPROVE_ALL ? "Owner" : "From", g_from_address);
-        if (show_nft_owner) ADD_PAIR("NFT owner", g_contract_values[NFT_VALUE_OWNER]);
+        ADD_PAIR(nft->kind == NFT_CALL_APPROVE_ALL ? "Owner" : "From", out->from);
+        if (show_nft_owner) ADD_PAIR("NFT owner", out->nft.owner);
         if (is_nft_transfer) {
-            ADD_PAIR("To", g_to_address);
+            ADD_PAIR("To", out->to);
         } else if (nft->kind == NFT_CALL_APPROVE_ALL) {
-            ADD_PAIR("Operator", g_to_address);
+            ADD_PAIR("Operator", out->to);
         } else if (!is_nft_revocation) {
-            ADD_PAIR("Spender", g_to_address);
+            ADD_PAIR("Spender", out->to);
         }
         ADD_PAIR("Collection", collection->name);
-        ADD_PAIR("NFT contract", g_token_contract);
-        if (nft->kind != NFT_CALL_APPROVE_ALL) {
-            ADD_PAIR("Token ID", g_contract_values[NFT_VALUE_TOKEN_ID]);
+        ADD_PAIR("NFT contract", out->contract);
+        if (nft->batch_count) {
+            for (size_t i = 0; i < nft->batch_count; i++) {
+                ADD_PAIR(PIC(ID_LABELS[i]), out->nft.ids[i]);
+                ADD_PAIR(PIC(QUANTITY_LABELS[i]), out->nft.quantities[i]);
+            }
+        } else if (nft->kind != NFT_CALL_APPROVE_ALL) {
+            ADD_PAIR("Token ID", out->nft.ids[0]);
+            if (has_quantity) ADD_PAIR("Quantity", out->nft.quantities[0]);
         } else if (nft->approved) {
             ADD_PAIR("Access", "All NFTs in collection");
         }
-        if (nft->has_quantity) ADD_PAIR("Quantity", g_contract_values[NFT_VALUE_QUANTITY]);
+        if (nft->receiver_data_len) ADD_PAIR("Receiver data", out->nft.receiver_data);
     } else {
-        ADD_PAIR(is_approval ? "Owner" : "From", g_from_address);
-        ADD_PAIR(is_approval ? "Spending limit" : "Amount", g_amount);
+        ADD_PAIR(is_approval ? "Owner" : "From", out->from);
+        ADD_PAIR(is_approval ? "Spending limit" : "Amount", out->regular.amount);
         if (is_contract_creation) {
             ADD_PAIR("Operation", "Create contract");
         } else {
-            ADD_PAIR(is_approval ? "Spender" : "To", g_to_address);
+            ADD_PAIR(is_approval ? "Spender" : "To", out->to);
         }
     }
     if (is_token) {
 #ifdef SCREEN_SIZE_WALLET
-        ADD_PAIR("Token contract", g_token_contract);
+        ADD_PAIR("Token contract", out->contract);
 #else
         // Nano cuts the middle out of the longer title once a page counter is added.
-        ADD_PAIR("Contract", g_token_contract);
+        ADD_PAIR("Contract", out->contract);
 #endif
     }
     if (is_contract) {
         ADD_PAIR("Operation", descriptor->operation);
         for (size_t i = 0; i < descriptor->field_count; i++) {
-            const uint16_t sw = format_contract_argument(tx, descriptor, i);
-            if (sw != SW_OK) return abort_display(sw);
-            ADD_PAIR(g_contract_labels[i], g_contract_values[i]);
+            ADD_PAIR(out->regular.labels[i], out->regular.values[i]);
         }
     }
     ADD_PAIR("Chain ID", g_chain_id);
@@ -458,8 +507,6 @@ int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx) {
     ADD_PAIR("Priority fee / gas", g_gas_tip_cap);
     ADD_PAIR("Max fees", g_max_fees);
     if (N_storage.display_nonce) {
-        if (!uint8_array_to_decimal(tx->nonce, tx->nonce_len, g_nonce, sizeof(g_nonce)))
-            return abort_display(SW_DISPLAY_AMOUNT_FAIL);
         ADD_PAIR("Nonce", g_nonce);
     }
     if (N_storage.display_tx_hash) {

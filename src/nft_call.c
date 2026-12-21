@@ -9,10 +9,14 @@ _Static_assert(NFT_CALL_CALLDATA_MAX <= TX_CALLDATA_MAX_LEN,
                "NFT calldata must fit in the retained transaction prefix");
 
 typedef enum {
-    ARG_ADDRESS,      // full word
-    ARG_UINT256,      // low 32 bytes, upper half zero
-    ARG_BOOL,         // 0 or 1
-    ARG_EMPTY_BYTES,  // offset to the end of the head, followed by a zero length
+    ARG_OWNER,
+    ARG_TARGET,
+    ARG_ID,
+    ARG_QUANTITY,
+    ARG_BOOL,
+    ARG_IDS,
+    ARG_QUANTITIES,
+    ARG_BYTES,
 } arg_e;
 
 #define MAX_ARGS 5
@@ -27,23 +31,25 @@ typedef struct {
 /* Same signatures as the ERC-721 and ERC-1155 calls they correspond to. */
 static const profile_t PROFILES[] = {
     // transferFrom(address,address,uint256)
-    {{0x23, 0xb8, 0x72, 0xdd}, NFT_CALL_TRANSFER, 3, {ARG_ADDRESS, ARG_ADDRESS, ARG_UINT256}},
+    {{0x23, 0xb8, 0x72, 0xdd}, NFT_CALL_TRANSFER, 3, {ARG_OWNER, ARG_TARGET, ARG_ID}},
     // safeTransferFrom(address,address,uint256)
-    {{0x42, 0x84, 0x2e, 0x0e}, NFT_CALL_TRANSFER, 3, {ARG_ADDRESS, ARG_ADDRESS, ARG_UINT256}},
+    {{0x42, 0x84, 0x2e, 0x0e}, NFT_CALL_TRANSFER, 3, {ARG_OWNER, ARG_TARGET, ARG_ID}},
     // safeTransferFrom(address,address,uint256,bytes)
-    {{0xb8, 0x8d, 0x4f, 0xde},
-     NFT_CALL_TRANSFER,
-     4,
-     {ARG_ADDRESS, ARG_ADDRESS, ARG_UINT256, ARG_EMPTY_BYTES}},
+    {{0xb8, 0x8d, 0x4f, 0xde}, NFT_CALL_TRANSFER, 4, {ARG_OWNER, ARG_TARGET, ARG_ID, ARG_BYTES}},
     // safeTransferFrom(address,address,uint256,uint256,bytes)
     {{0xf2, 0x42, 0x43, 0x2a},
      NFT_CALL_TRANSFER,
      5,
-     {ARG_ADDRESS, ARG_ADDRESS, ARG_UINT256, ARG_UINT256, ARG_EMPTY_BYTES}},
+     {ARG_OWNER, ARG_TARGET, ARG_ID, ARG_QUANTITY, ARG_BYTES}},
+    // safeBatchTransferFrom(address,address,uint256[],uint256[],bytes)
+    {{0x2e, 0xb2, 0xc2, 0xd6},
+     NFT_CALL_TRANSFER,
+     5,
+     {ARG_OWNER, ARG_TARGET, ARG_IDS, ARG_QUANTITIES, ARG_BYTES}},
     // approve(address,uint256)
-    {{0x09, 0x5e, 0xa7, 0xb3}, NFT_CALL_APPROVE, 2, {ARG_ADDRESS, ARG_UINT256}},
+    {{0x09, 0x5e, 0xa7, 0xb3}, NFT_CALL_APPROVE, 2, {ARG_TARGET, ARG_ID}},
     // setApprovalForAll(address,bool)
-    {{0xa2, 0x2c, 0xb4, 0x65}, NFT_CALL_APPROVE_ALL, 2, {ARG_ADDRESS, ARG_BOOL}},
+    {{0xa2, 0x2c, 0xb4, 0x65}, NFT_CALL_APPROVE_ALL, 2, {ARG_TARGET, ARG_BOOL}},
 };
 
 static bool name_char(uint8_t c) {
@@ -85,34 +91,93 @@ bool nft_metadata_parse(const uint8_t *data, size_t len, nft_metadata_t *out, si
     return true;
 }
 
-/* Full calldata length of a profile: the selector, one head word per argument
- * and the length word of the trailing empty `bytes`, if any. */
-static uint32_t profile_len(const profile_t *p) {
-    const bool has_bytes = p->args[p->arg_count - 1] == ARG_EMPTY_BYTES;
-    return ABI_CALLDATA_LEN((uint32_t) p->arg_count + (has_bytes ? 1u : 0u));
-}
-
-static bool arg_is_canonical(const profile_t *p, size_t index, const uint8_t *calldata) {
-    const uint8_t *word = abi_arg(calldata, index);
-    switch (p->args[index]) {
-        case ARG_ADDRESS:
-            return true;
-        case ARG_UINT256:
-            return all_zero(word, ABI_UINT256_OFFSET);
-        case ARG_BOOL:
-            return all_zero(word, ABI_WORD_LEN - 1) && word[ABI_WORD_LEN - 1] <= 1;
-        case ARG_EMPTY_BYTES: {
-            /* The only accepted layout places the (empty) tail directly after
-             * the head. Attached data is never hidden behind a clear review. */
-            const size_t head = (size_t) ABI_WORD_LEN * p->arg_count;
-            return index == (size_t) p->arg_count - 1 && all_zero(word, ABI_WORD_LEN - 2) &&
-                   word[ABI_WORD_LEN - 2] == (uint8_t) (head >> 8) &&
-                   word[ABI_WORD_LEN - 1] == (uint8_t) (head & 0xff) &&
-                   all_zero(abi_arg(calldata, p->arg_count), ABI_WORD_LEN);
-        }
-        default:
+static bool decode_array(const uint8_t *data,
+                         size_t words,
+                         size_t *next,
+                         size_t index,
+                         bool quantities,
+                         nft_call_t *call) {
+    const size_t first = *next + 1;
+    size_t length;
+    if (!abi_take_tail(data, words, next, index, true, &length) || length == 0 ||
+        length > NFT_BATCH_MAX || (quantities && length != call->batch_count))
+        return false;
+    for (size_t j = first; j < *next; j++) {
+        const uint8_t *item = abi_arg(data, j);
+        if (!all_zero(item, ABI_UINT256_OFFSET) ||
+            (quantities && all_zero(item + ABI_UINT256_OFFSET, MAX_FIELD_SIZE)))
             return false;
     }
+    const uint8_t *values = abi_arg(data, first) + ABI_UINT256_OFFSET;
+    if (quantities) {
+        call->quantity = values;
+    } else {
+        call->token_id = values;
+        call->batch_count = (uint8_t) length;
+    }
+    return true;
+}
+
+static bool decode_receiver_data(const uint8_t *data,
+                                 size_t words,
+                                 size_t *next,
+                                 size_t index,
+                                 nft_call_t *call) {
+    const size_t first = *next + 1;
+    size_t length;
+    if (!abi_take_tail(data, words, next, index, false, &length) || length > NFT_RECEIVER_DATA_MAX)
+        return false;
+    if (length == 0) return true;
+    const uint8_t *bytes = abi_arg(data, first);
+    if (!all_zero(bytes + length, ABI_WORD_LEN - length)) return false;
+    call->receiver_data = bytes;
+    call->receiver_data_len = (uint8_t) length;
+    return true;
+}
+
+static bool decode_args(const zond_tx_t *tx, const profile_t *p, nft_call_t *call) {
+    const uint8_t *data = tx->data;
+    const size_t size = tx->data_len - ABI_SELECTOR_LEN;
+    const size_t words = size / ABI_WORD_LEN;
+    size_t next = p->arg_count;
+    if (size % ABI_WORD_LEN != 0 || words < next) return false;
+    for (size_t i = 0; i < p->arg_count; i++) {
+        const uint8_t *word = abi_arg(data, i);
+        const uint8_t *low = word + ABI_UINT256_OFFSET;
+        switch (p->args[i]) {
+            case ARG_OWNER:
+                call->owner = word;
+                break;
+            case ARG_TARGET:
+                call->target = word;
+                break;
+            case ARG_ID:
+                if (!all_zero(word, ABI_UINT256_OFFSET)) return false;
+                call->token_id = low;
+                break;
+            case ARG_QUANTITY:
+                if (!all_zero(word, ABI_UINT256_OFFSET) || all_zero(low, MAX_FIELD_SIZE))
+                    return false;
+                call->quantity = low;
+                break;
+            case ARG_BOOL:
+                if (!all_zero(word, ABI_WORD_LEN - 1) || word[ABI_WORD_LEN - 1] > 1) return false;
+                call->approved = word[ABI_WORD_LEN - 1] == 1;
+                break;
+            case ARG_IDS:
+            case ARG_QUANTITIES:
+                if (!decode_array(data, words, &next, i, p->args[i] == ARG_QUANTITIES, call))
+                    return false;
+                break;
+            case ARG_BYTES:
+                if (!decode_receiver_data(data, words, &next, i, call)) return false;
+                break;
+            default:
+                return false;
+        }
+    }
+    return next == words && call->target != NULL &&
+           (p->kind != NFT_CALL_APPROVE_ALL || !all_zero(call->target, ADDRESS_LENGTH));
 }
 
 /* A call that only carries calldata: it moves no native coins and has no
@@ -137,53 +202,14 @@ bool nft_call_prepare(const zond_tx_t *tx, const nft_metadata_t *metadata, nft_c
             break;
         }
     }
-    if (profile == NULL || tx->data_len != profile_len(profile)) return false;
-
-    for (size_t i = 0; i < profile->arg_count; i++) {
-        if (!arg_is_canonical(profile, i, tx->data)) return false;
-    }
-
-    /* Low 32 bytes of the uint256 word at the given argument position. */
-    /* Argument positions: transfers (from, to, token ID[, quantity]), approve
-     * (spender, token ID) and setApprovalForAll (operator, approved). */
-    enum { TRANSFER_FROM, TRANSFER_TO, TRANSFER_TOKEN_ID, TRANSFER_QUANTITY };
-    enum { APPROVE_SPENDER, APPROVE_TOKEN_ID };
-    enum { OPERATOR, OPERATOR_APPROVED };
-#define WORD_AT(index)    abi_arg(tx->data, (index))
-#define UINT256_AT(index) (WORD_AT(index) + ABI_UINT256_OFFSET)
-    switch (profile->kind) {
-        case NFT_CALL_TRANSFER:
-            if (profile->arg_count > TRANSFER_QUANTITY &&
-                profile->args[TRANSFER_QUANTITY] == ARG_UINT256) {
-                // Moving nothing is not a transfer worth presenting as one.
-                if (all_zero(UINT256_AT(TRANSFER_QUANTITY), MAX_FIELD_SIZE)) return false;
-                memcpy(out->quantity, UINT256_AT(TRANSFER_QUANTITY), MAX_FIELD_SIZE);
-                out->has_quantity = true;
-            }
-            memcpy(out->owner, WORD_AT(TRANSFER_FROM), ADDRESS_LENGTH);
-            memcpy(out->target, WORD_AT(TRANSFER_TO), ADDRESS_LENGTH);
-            memcpy(out->token_id, UINT256_AT(TRANSFER_TOKEN_ID), MAX_FIELD_SIZE);
-            break;
-        case NFT_CALL_APPROVE:
-            memcpy(out->target, WORD_AT(APPROVE_SPENDER), ADDRESS_LENGTH);
-            memcpy(out->token_id, UINT256_AT(APPROVE_TOKEN_ID), MAX_FIELD_SIZE);
-            break;
-        case NFT_CALL_APPROVE_ALL:
-            // An operator for the whole collection is always a real account.
-            if (all_zero(WORD_AT(OPERATOR), ADDRESS_LENGTH)) return false;
-            memcpy(out->target, WORD_AT(OPERATOR), ADDRESS_LENGTH);
-            out->approved = WORD_AT(OPERATOR_APPROVED)[ABI_WORD_LEN - 1] == 1;
-            break;
-        default:
-            return false;
-    }
-#undef UINT256_AT
-#undef WORD_AT
-    out->kind = (nft_call_kind_e) profile->kind;
+    if (profile == NULL) return false;
+    nft_call_t parsed = {.kind = (nft_call_kind_e) profile->kind};
+    if (!decode_args(tx, profile, &parsed)) return false;
+    *out = parsed;
     return true;
 }
 
 bool nft_call_is_approval_revocation(const nft_call_t *call) {
-    return call != NULL && call->kind == NFT_CALL_APPROVE &&
-           all_zero(call->target, sizeof(call->target));
+    return call != NULL && call->kind == NFT_CALL_APPROVE && call->target != NULL &&
+           all_zero(call->target, ADDRESS_LENGTH);
 }

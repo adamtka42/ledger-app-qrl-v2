@@ -78,6 +78,18 @@ def multi_transfer_calldata(token_id: int, quantity: int, owner: bytes = TEST_OW
             + _uint(quantity) + offset + tail)
 
 
+def batch_transfer_calldata(token_ids, quantities, owner: bytes = TEST_OWNER,
+                            recipient: bytes = TEST_RECIPIENT, data: bytes = b"") -> bytes:
+    """Encode the two dynamic uint256 arrays and the receiver payload in QRVM ABI order."""
+    ids = _uint(len(token_ids)) + b"".join(_uint(value) for value in token_ids)
+    amounts = _uint(len(quantities)) + b"".join(_uint(value) for value in quantities)
+    ids_offset = 5 * WORD
+    amounts_offset = ids_offset + len(ids)
+    data_offset, tail = _bytes_tail((amounts_offset + len(amounts)) // WORD, data)
+    return (bytes.fromhex("2eb2c2d6") + _address(owner) + _address(recipient)
+            + _uint(ids_offset) + _uint(amounts_offset) + data_offset + ids + amounts + tail)
+
+
 def nft_approve_calldata(token_id: int, spender: bytes = TEST_RECIPIENT) -> bytes:
     return bytes.fromhex("095ea7b3") + _address(spender) + _uint(token_id)
 

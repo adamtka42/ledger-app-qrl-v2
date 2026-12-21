@@ -405,9 +405,13 @@ static void start_nft_session(nft_call_kind_e kind) {
     strcpy(collection->name, "Quantum Cats");
     nft_call_t *call = &G_context.tx_info.nft_call;
     call->kind = kind;
-    memset(call->owner, 0x11, ADDRESS_LENGTH);  // the signer derived by the mock
-    memset(call->target, 0x33, ADDRESS_LENGTH);
-    call->token_id[MAX_FIELD_SIZE - 1] = 42;
+    // Borrow slices of the same buffer that will later hold the review.
+    memset(tx->data, 0x11, ADDRESS_LENGTH);  // the signer derived by the mock
+    memset(tx->data + ABI_WORD_LEN, 0x33, ADDRESS_LENGTH);
+    tx->data[3 * ABI_WORD_LEN - 1] = 42;
+    call->owner = tx->data;
+    call->target = tx->data + ABI_WORD_LEN;
+    call->token_id = tx->data + 2 * ABI_WORD_LEN + ABI_UINT256_OFFSET;
 }
 
 static void assert_pair(size_t index, const char *item, const char *value) {
@@ -435,13 +439,13 @@ static void test_nft_transfer_review(void **state) {
     assert_pair(4, "Token ID", "42");
     assert_pair(5, "Chain ID", "1");
 
-    // An operator moving someone else's tokens, with a quantity: the largest review.
+    // An operator moving someone else's tokens, with a quantity.
     start_nft_session(NFT_CALL_TRANSFER);
     nft_call_t *call = &G_context.tx_info.nft_call;
-    memset(call->owner, 0x44, ADDRESS_LENGTH);
-    memset(call->token_id, 0xff, MAX_FIELD_SIZE);
-    call->has_quantity = true;
-    call->quantity[MAX_FIELD_SIZE - 1] = 5;
+    memset(tx->data, 0x44, ADDRESS_LENGTH);
+    memset(tx->data + 2 * ABI_WORD_LEN + ABI_UINT256_OFFSET, 0xff, MAX_FIELD_SIZE);
+    call->quantity = tx->data + 3 * ABI_WORD_LEN + ABI_UINT256_OFFSET;
+    tx->data[4 * ABI_WORD_LEN - 1] = 5;
     ui_display_transaction_bs_choice(false, tx);
     assert_int_equal(review_calls, 1);
     assert_int_equal(review_pairs->nbPairs, 13);
@@ -454,6 +458,49 @@ static void test_nft_transfer_review(void **state) {
                 "115792089237316195423570985008687907853269984665640564039457584007913129639935");
     assert_pair(6, "Quantity", "5");
     assert_pair(12, "Transaction hash", NULL);
+}
+
+static void test_nft_batch_review(void **state) {
+    (void) state;
+    start_nft_session(NFT_CALL_TRANSFER);
+    transaction_ctx_t *info = &G_context.tx_info;
+    zond_tx_t *tx = &info->tx_data;
+    nft_call_t *call = &info->nft_call;
+    memset(tx->data, 0x44, ADDRESS_LENGTH);
+    call->batch_count = 4;
+    call->quantity = tx->data + 6 * ABI_WORD_LEN + ABI_UINT256_OFFSET;
+    for (size_t i = 0; i < 4; i++) {
+        tx->data[(3 + i) * ABI_WORD_LEN - 1] = (uint8_t) (42 + i);
+        tx->data[(7 + i) * ABI_WORD_LEN - 1] = (uint8_t) (5 + i);
+    }
+    call->receiver_data = tx->data + 10 * ABI_WORD_LEN;
+    call->receiver_data_len = 3;
+    tx->data[10 * ABI_WORD_LEN + 1] = 1;
+    tx->data[10 * ABI_WORD_LEN + 2] = 0xff;
+    uint8_t digest[32];
+    memset(digest, 0xba, sizeof(digest));
+    memcpy(info->m_hash, digest, sizeof(digest));
+
+    ui_display_transaction_bs_choice(false, tx);
+    assert_int_equal(review_calls, 1);
+    assert_string_equal(review_title, "Send NFT batch");
+    assert_string_equal(review_finish, "Send NFT batch");
+    assert_int_equal(review_pairs->nbPairs, 20);
+    assert_pair(1, "NFT owner", NULL);
+    assert_pair(5, "Token ID 1", "42");
+    assert_pair(6, "Quantity 1", "5");
+    assert_pair(7, "Token ID 2", "43");
+    assert_pair(8, "Quantity 2", "6");
+    assert_pair(9, "Token ID 3", "44");
+    assert_pair(10, "Quantity 3", "7");
+    assert_pair(11, "Token ID 4", "45");
+    assert_pair(12, "Quantity 4", "8");
+    assert_pair(13, "Receiver data", "0x0001ff");
+    assert_pair(14, "Chain ID", "1");
+    assert_pair(19, "Transaction hash", NULL);
+    assert_memory_equal(info->m_hash, digest, sizeof(digest));
+    assert_null(call->token_id);
+    assert_null(call->receiver_data);
 }
 
 static void test_nft_approval_reviews(void **state) {
@@ -470,7 +517,7 @@ static void test_nft_approval_reviews(void **state) {
     assert_pair(4, "Token ID", "42");
 
     start_nft_session(NFT_CALL_APPROVE);
-    memset(G_context.tx_info.nft_call.target, 0, ADDRESS_LENGTH);
+    memset(tx->data + ABI_WORD_LEN, 0, ADDRESS_LENGTH);
     ui_display_transaction_bs_choice(false, tx);
     assert_string_equal(review_title, "Revoke NFT approval");
     assert_int_equal(review_pairs->nbPairs, 10);
@@ -522,9 +569,9 @@ static void test_nft_review_requires_consistent_session(void **state) {
     };
     for (size_t i = 0; i < sizeof(faults) / sizeof(faults[0]); i++) {
         start_nft_session(NFT_CALL_TRANSFER);
-        memset(G_context.tx_info.nft_call.owner, 0x44, ADDRESS_LENGTH);
-        G_context.tx_info.nft_call.has_quantity = true;
-        G_context.tx_info.nft_call.quantity[0] = 1;
+        memset(tx->data, 0x44, ADDRESS_LENGTH);
+        G_context.tx_info.nft_call.quantity = tx->data + 3 * ABI_WORD_LEN + ABI_UINT256_OFFSET;
+        tx->data[4 * ABI_WORD_LEN - 1] = 1;
         fault = faults[i].operation;
         fault_at = faults[i].occurrence;
         ui_display_transaction_bs_choice(false, tx);
@@ -541,6 +588,7 @@ int main(void) {
         cmocka_unit_test(test_rejection_status),
         cmocka_unit_test(test_contract_review_capacity_and_validation),
         cmocka_unit_test(test_nft_transfer_review),
+        cmocka_unit_test(test_nft_batch_review),
         cmocka_unit_test(test_nft_approval_reviews),
         cmocka_unit_test(test_nft_review_requires_consistent_session),
     };

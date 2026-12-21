@@ -9,7 +9,7 @@ from ragger.error import ExceptionRAPDU
 from application_client.boilerplate_command_sender import BoilerplateCommandSender, CLA, InsType, Errors
 from application_client.contract_calls import make_test_descriptor
 from application_client.nft_metadata import (
-    TEST_COLLECTION, TEST_OWNER, approve_all_calldata, make_test_nft_metadata,
+    TEST_COLLECTION, TEST_OWNER, approve_all_calldata, batch_transfer_calldata, make_test_nft_metadata,
     multi_transfer_calldata, nft_approve_calldata, nft_metadata_body,
     safe_transfer_data_calldata, sign_test_body, transfer_from_calldata)
 from application_client.token_metadata import make_test_metadata, transfer_calldata
@@ -42,6 +42,10 @@ CALLS = {
     "safe_transfer_data": (lambda me: safe_transfer_data_calldata(MAX_TOKEN_ID, owner=me), SEND),
     "operator_transfer": (lambda me: transfer_from_calldata(42, owner=TEST_OWNER), SEND),
     "multi_transfer": (lambda me: multi_transfer_calldata(7, 250, owner=me), SEND),
+    "batch": (lambda me: batch_transfer_calldata([123, 456, 789], [2, 5, 1], owner=me), SEND),
+    "batch_data": (lambda me: batch_transfer_calldata([0, 7], [1, 25], data=b"\0\xff\x01"), SEND),
+    "single_data": (lambda me: safe_transfer_data_calldata(42, owner=me, data=b"\0\xff"), SEND),
+    "multi_data": (lambda me: multi_transfer_calldata(7, 250, owner=me, data=b"hello"), SEND),
     "approve": (lambda me: nft_approve_calldata(42), APPROVE),
     "revoke": (lambda me: nft_approve_calldata(42, spender=ZERO_ADDRESS), REVOKE),
     "approve_all": (lambda me: approve_all_calldata(True), APPROVE_ALL),
@@ -77,6 +81,35 @@ def test_clear_sign_nft(backend, nft_issuer, device, scenario_navigator, case):
     assert not ML_DSA_87.verify(public_key, digest, signature, ctx=SIGNING_CONTEXT)
 
 
+def test_nft_batch_maximum(backend, nft_issuer, device, navigator, scenario_navigator):
+    enable_nonce_and_hash(backend, device, navigator)
+    client = BoilerplateCommandSender(backend)
+    signer_address(client)
+    ids = [MAX_TOKEN_ID - i for i in range(4)]
+    quantities = [MAX_TOKEN_ID - i - 4 for i in range(4)]
+    data = batch_transfer_calldata(ids, quantities, data=bytes(range(64)))
+    pk, signature = approve_and_verify(backend, client, device, scenario_navigator,
+                                       preimage(data), SEND, test_name="test_nft_batch_maximum",
+                                       name="Quantum Resistant Collectibles 1")
+    for word in (9, 14, 16):  # last ID, quantity and receiver data, all beyond the old prefix
+        changed = bytearray(data)
+        changed[4 + (word + 1) * 64 - 1] ^= 1
+        digest = keccak.new(digest_bits=256, data=preimage(bytes(changed))).digest()
+        assert not ML_DSA_87.verify(pk, digest, signature, ctx=SIGNING_CONTEXT)
+
+
+def test_nft_batch_refused(backend, nft_issuer, scenario_navigator):
+    client = BoilerplateCommandSender(backend)
+    tx = preimage(batch_transfer_calldata([7, 7], [1, 2]))
+    with pytest.raises(ExceptionRAPDU) as exc:
+        with client.sign_tx(PATH, tx, nft_metadata=make_test_nft_metadata()):
+            scenario_navigator.review_reject(test_name="test_nft_batch_refused")
+    assert exc.value.status == Errors.SW_DENY
+    with pytest.raises(ExceptionRAPDU) as exc:
+        backend.exchange(cla=CLA, ins=InsType.SIGN_TX, p1=2, p2=1)
+    assert exc.value.status == Errors.SW_BAD_STATE
+
+
 def test_nft_transfer_refused(backend, nft_issuer, scenario_navigator):
     client = BoilerplateCommandSender(backend)
     tx = preimage(transfer_from_calldata(42, owner=signer_address(client)))
@@ -90,7 +123,7 @@ def test_nft_transfer_refused(backend, nft_issuer, scenario_navigator):
 
 
 def test_nft_review_with_nonce_and_hash(backend, nft_issuer, device, navigator, scenario_navigator):
-    """Largest review: operator transfer of a multi-token ID with the longest name and values."""
+    """Single-ID review: operator transfer of a multi-token ID with the longest name and values."""
     enable_nonce_and_hash(backend, device, navigator)
     client = BoilerplateCommandSender(backend)
     signer_address(client)  # derive the key that the signature is verified against
@@ -133,12 +166,36 @@ def test_unsupported_nft_call_needs_blind_signing(backend, nft_issuer, mutation)
     assert exc.value.status == Errors.SW_DENY
 
 
+def malformed_batch_calls():
+    """Corrupt one word at a time in a batch with two IDs and two quantities."""
+    original = batch_transfer_calldata([1, 2], [3, 4], data=b"x")
+    for label, index, value in [
+        ("overlapping_arrays", 3, 5 * 64),
+        ("offset_high_bits", 2, (1 << 256) + 5 * 64),
+        ("length_high_bits", 5, (1 << 256) + 2),
+        ("id_high_bits", 7, (1 << 256) + 2),
+        ("quantity_high_bits", 10, (1 << 256) + 4),
+    ]:
+        pos = 4 + index * 64
+        yield pytest.param(original[:pos] + value.to_bytes(64, "big") + original[pos + 64:], id=label)
+    yield pytest.param(original[:-64], id="missing_receiver_word")
+
+
 @pytest.mark.parametrize("data", [
-    safe_transfer_data_calldata(42, data=b"\x01"),
-    multi_transfer_calldata(7, 1, data=b"hello"),
-    multi_transfer_calldata(7, 0),
-    approve_all_calldata(True, operator=ZERO_ADDRESS),
-], ids=["attached_data", "multi_attached_data", "zero_quantity", "zero_operator"])
+    pytest.param(safe_transfer_data_calldata(42, data=bytes(65)), id="oversize_data"),
+    pytest.param(multi_transfer_calldata(7, 1, data=bytes(65)), id="multi_oversize_data"),
+    pytest.param(batch_transfer_calldata([], []), id="batch_empty"),
+    pytest.param(batch_transfer_calldata([1, 2], [1]), id="batch_missing_quantity"),
+    pytest.param(batch_transfer_calldata([1], [1, 2]), id="batch_extra_quantity"),
+    pytest.param(batch_transfer_calldata([1, 2], [1, 0]), id="batch_zero_quantity"),
+    pytest.param(batch_transfer_calldata(range(5), [1] * 5), id="batch_too_many"),
+    pytest.param(batch_transfer_calldata([1], [1], data=bytes(65)), id="batch_oversize_data"),
+    pytest.param(batch_transfer_calldata([1], [1], data=b"a")[:-1] + b"\x01", id="batch_padding"),
+    pytest.param(batch_transfer_calldata([1], [1]) + bytes(64), id="batch_trailing"),
+    pytest.param(multi_transfer_calldata(7, 0), id="zero_quantity"),
+    pytest.param(approve_all_calldata(True, operator=ZERO_ADDRESS), id="zero_operator"),
+    *malformed_batch_calls(),
+])
 def test_ambiguous_nft_call_needs_blind_signing(backend, nft_issuer, data):
     client = BoilerplateCommandSender(backend)
     with pytest.raises(ExceptionRAPDU) as exc:

@@ -10,9 +10,11 @@
 #define NFT_METADATA_FIXED_LEN (1 + MAX_FIELD_SIZE + ADDRESS_LENGTH + 1)
 #define NFT_METADATA_BODY_MAX  (NFT_METADATA_FIXED_LEN + NFT_NAME_MAX)
 
-/* Longest supported call: single-token transfer of a multi-token collection,
- * i.e. the selector, five head words and the length word of an empty `bytes`. */
-#define NFT_CALL_CALLDATA_MAX ABI_CALLDATA_LEN(6)
+/* Five head words, two arrays with length words and a length-prefixed
+ * receiver payload. The review shows every item and every attached byte. */
+#define NFT_BATCH_MAX         4
+#define NFT_RECEIVER_DATA_MAX ABI_WORD_LEN
+#define NFT_CALL_CALLDATA_MAX ABI_CALLDATA_LEN(5 + 2 * (1 + NFT_BATCH_MAX) + 2)
 
 typedef struct {
     uint8_t chain_id[MAX_FIELD_SIZE];
@@ -23,19 +25,24 @@ typedef struct {
 
 typedef enum {
     NFT_CALL_NONE = 0,
-    NFT_CALL_TRANSFER,     // one token ID, optionally with a quantity
+    NFT_CALL_TRANSFER,     // single or batch transfer
     NFT_CALL_APPROVE,      // one token ID; a zero spender clears the approval
     NFT_CALL_APPROVE_ALL,  // operator for the whole collection, granted or revoked
 } nft_call_kind_e;
 
+/* Borrow validated slices of the transaction's retained calldata. The caller
+ * keeps it immutable until all review strings have been formatted. For batches, IDs and quantities
+ * start at the low half of their first word and advance by ABI_WORD_LEN. */
 typedef struct {
-    uint8_t owner[ADDRESS_LENGTH];     // transfer only: the `from` argument
-    uint8_t target[ADDRESS_LENGTH];    // recipient, spender or operator
-    uint8_t token_id[MAX_FIELD_SIZE];  // unused for NFT_CALL_APPROVE_ALL
-    uint8_t quantity[MAX_FIELD_SIZE];  // valid only when has_quantity
+    const uint8_t *owner;
+    const uint8_t *target;
+    const uint8_t *token_id;
+    const uint8_t *quantity;  // NULL for transfers without quantities and approvals
+    const uint8_t *receiver_data;
     nft_call_kind_e kind;
-    bool has_quantity;  // multi-token transfer
-    bool approved;      // NFT_CALL_APPROVE_ALL: grant (true) or revoke (false)
+    uint8_t batch_count;  // zero for non-batch operations
+    uint8_t receiver_data_len;
+    bool approved;
 } nft_call_t;
 
 /* Parse the versioned payload, returning the signed body length. The remaining

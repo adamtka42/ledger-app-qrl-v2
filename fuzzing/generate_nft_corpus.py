@@ -23,6 +23,15 @@ def main():
         "approve": bytes.fromhex("095ea7b3") + recipient + word(42),
         "approve_all": bytes.fromhex("a22cb465") + recipient + word(1),
     }
+    for name in ("safe_transfer_data", "multi_transfer"):
+        calls[name + "_payload"] = calls[name][:-WORD] + word(3) + b"abc".ljust(WORD, b"\0")
+    for n in (1, 2, 4):
+        ids = word(n) + b"".join(word(i) for i in range(n))
+        amounts = word(n) + b"".join(word(i + 1) for i in range(n))
+        head = (bytes.fromhex("2eb2c2d6") + owner + recipient + word(5 * WORD)
+                + word((6 + n) * WORD) + word((7 + 2 * n) * WORD))
+        calls[f"batch_{n}"] = head + ids + amounts + word(0)
+        calls[f"batch_{n}_payload"] = head + ids + amounts + word(WORD) + bytes(range(WORD))
     name = b"Quantum Cats"
     body = b"\x01" + (1).to_bytes(32, "big") + b"\x22" * 64 + bytes([len(name)]) + name
     # Valid DER structure only; the fuzzer tests parsing, never authentication.

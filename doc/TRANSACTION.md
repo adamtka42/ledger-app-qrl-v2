@@ -81,17 +81,35 @@ one of the calls below, with canonical 64-byte argument words:
 | --- | --- |
 | `transferFrom(address,address,uint256)` | Send NFT: To, Collection, NFT contract, Token ID |
 | `safeTransferFrom(address,address,uint256)` | same |
-| `safeTransferFrom(address,address,uint256,bytes)` | same; `bytes` must be empty |
-| `safeTransferFrom(address,address,uint256,uint256,bytes)` | same, plus a non-zero Quantity; `bytes` must be empty |
+| `safeTransferFrom(address,address,uint256,bytes)` | Same, plus optional `Receiver data` |
+| `safeTransferFrom(address,address,uint256,uint256,bytes)` | Same, plus a nonzero `Quantity` and optional `Receiver data` |
+| `safeBatchTransferFrom(address,address,uint256[],uint256[],bytes)` | Send NFT batch with numbered IDs and quantities, plus optional `Receiver data` |
 | `approve(address,uint256)` | Approve NFT: Spender, Token ID. A zero spender is shown as a revocation |
 | `setApprovalForAll(address,bool)` | Approve or revoke an Operator for the entire collection |
 
 The signing account is shown as `From` for a transfer and for `approve`, because
 an approved operator may sign either, and as `Owner` for `setApprovalForAll`.
 When the `from` argument of a transfer is not the signing account, it is shown
-as `NFT owner`. Anything else sent to the collection, including a transfer with
-attached data, a batch transfer, a zero quantity or a zero operator, is not
-described by the metadata and falls back to the blind-signing rules above.
+as `NFT owner`.
+
+A batch contains **1 to 4** IDs and the same number of positive quantities.
+The device shows `Token ID 1`, `Quantity 1`, then `Token ID 2`, `Quantity 2`,
+and so on in calldata order. It preserves repeated IDs as separate entries.
+The `bytes` argument of each supported transfer can contain **0 to 64 bytes**.
+For a nonempty argument, `Receiver data` shows every byte as hexadecimal with
+a `0x` prefix, including leading zeros. The device does not interpret how a
+receiving contract will use those bytes.
+
+Dynamic arguments must follow the head in declaration order. The offsets
+count bytes from the end of the selector. Each array starts with its length,
+and every `uint256` occupies the low 32 bytes of a zero-extended 64-byte word.
+The receiver payload starts with its byte length and ends with zero padding
+to a word boundary. Gaps, overlaps and trailing words are unsupported.
+
+Calls outside this profile, including larger batches, longer payloads,
+unequal arrays, a zero quantity or a zero operator, follow the ordinary
+blind-signing rules. With blind signing disabled the device rejects them.
+It never presents a partial batch as a clear-signed transfer.
 
 ## Signature
 

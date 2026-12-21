@@ -334,8 +334,10 @@ token has the same `approve(address,uint256)` selector, but there the integer is
 a spending limit and not a token ID; the device cannot tell them apart from
 calldata.
 
-The supported calls, their review rows and the cases that fall back to blind
-signing are listed in `doc/TRANSACTION.md`.
+The same metadata covers single transfers and `safeBatchTransferFrom` with
+1 to 4 ID and quantity pairs. Transfers with a `bytes` argument support up to
+64 bytes of receiver data. See `doc/TRANSACTION.md` for review rows, encoding
+requirements and the cases that fall back to blind signing.
 
 ## Status Words
 
