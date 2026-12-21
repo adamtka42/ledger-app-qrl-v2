@@ -44,3 +44,24 @@ def enable_nonce_and_hash(backend, device, navigator):
                                screen_change_before_first_instruction=False)
         navigator.navigate([NavInsID.USE_CASE_SETTINGS_MULTI_PAGE_EXIT],
                            screen_change_before_first_instruction=False)
+
+
+def enable_blind_signing(device, navigator) -> None:
+    """Enable the setting through the same UI a user must navigate."""
+    if device.is_nano:
+        for text in ("App settings", "Blind signing", "Back"):
+            navigator.navigate_until_text(
+                NavInsID.RIGHT_CLICK,
+                [NavInsID.BOTH_CLICK],
+                text=text,
+                screen_change_before_first_instruction=False,
+            )
+    else:
+        navigator.navigate(
+            [
+                NavInsID.USE_CASE_HOME_SETTINGS,
+                NavIns(NavInsID.TOUCH, (200, 113)),  # First setting: Blind signing.
+                NavInsID.USE_CASE_SETTINGS_MULTI_PAGE_EXIT,
+            ],
+            screen_change_before_first_instruction=False,
+        )

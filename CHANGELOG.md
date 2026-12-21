@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Token spending approvals (`approve(address,uint256)`) are clear-signed with the spending limit and the spender, using the same issuer-signed token metadata. A zero limit is reviewed as a revocation and the maximum limit as `Unlimited` with an extra confirmation; see `APP_SPECIFICATION.md`
 - Fungible token `transferFrom(address,address,uint256)` is clear-signed with the signing account, token owner, recipient and formatted amount, using authenticated token metadata.
 
+- Canonical type-2 access lists preserve clear signing for native transfers and authenticated token calls. Nonempty lists show address/storage-key counts; malformed lists are rejected even with blind signing enabled.
+
 ### Changed
 
 - The transaction is parsed and Keccak-hashed chunk by chunk as the SIGN_TX APDUs arrive (`src/tx_stream.c`) instead of being buffered and decoded at the end. The fixed 510-byte transaction limit is gone (only a 64 KiB sanity cap remains), so transactions with large calldata can be signed

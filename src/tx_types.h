@@ -16,6 +16,8 @@
 #define MAX_FIELD_SIZE 32
 /** Maximum calldata prefix retained for operation decoders, independent of the ABI. */
 #define TX_CALLDATA_MAX_LEN 256u
+/** Storage keys in a QRVM access list are 32-byte hashes, not ABI words. */
+#define TX_ACCESS_LIST_KEY_LEN 32u
 
 /**
  * Decoded fields of a QRL v2.0 type-2 transaction (sighash preimage).
@@ -44,6 +46,8 @@ typedef struct {
 
     bool has_data;
     bool has_access_list;
+    uint16_t access_list_addresses;  /// entries, including duplicates charged by the network
+    uint16_t access_list_storage_keys;
 
     uint32_t data_len;  /// full calldata length, including bytes beyond the retained prefix
     /* Retain min(data_len, sizeof(data)) bytes. Decoders must check data_len
@@ -87,6 +91,18 @@ typedef enum {
     TX_STREAM_ERROR            /// malformed input, the state is sticky
 } tx_stream_status_e;
 
+typedef enum { TX_AL_ENTRY = 0, TX_AL_ADDRESS, TX_AL_KEYS, TX_AL_KEY } tx_access_field_e;
+
+/** Fixed-depth validator for [[address, [storage_key, ...]], ...]. */
+typedef struct {
+    uint32_t entry_end;  /// offset within access_list payload; keys must end here too
+    uint32_t remaining;  /// address/key bytes left to consume
+    uint8_t hdr[TX_RLP_HDR_MAX];
+    uint8_t hdr_len;
+    uint8_t hdr_need;
+    tx_access_field_e field;
+} tx_access_list_stream_t;
+
 typedef struct {
     tx_field_e field;             /// field currently being received
     bool in_payload;              /// false: collecting the RLP header, true: consuming payload
@@ -98,4 +114,5 @@ typedef struct {
     uint32_t field_pos;           /// payload bytes consumed so far
     uint32_t list_remaining;      /// outer list payload bytes still expected
     uint32_t total_len;           /// bytes fed so far, checked against TX_MAX_TOTAL_LEN
+    tx_access_list_stream_t access_list;
 } tx_stream_t;

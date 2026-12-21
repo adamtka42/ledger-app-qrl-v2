@@ -108,7 +108,7 @@ static void check_no_false_clear_signing(token_call_kind_e kind) {
                 tx.value_len = 1;
                 break;
             case 9:
-                tx.has_access_list = true;
+                tx.value_len = MAX_FIELD_SIZE + 1;
                 break;
             case 10:
                 tx.to_len = 0;
@@ -145,6 +145,22 @@ static void test_no_false_clear_signing(void **state) {
     check_no_false_clear_signing(TOKEN_CALL_TRANSFER);
     check_no_false_clear_signing(TOKEN_CALL_APPROVE);
     check_no_false_clear_signing(TOKEN_CALL_TRANSFER_FROM);
+}
+
+static void test_calls_with_validated_access_list(void **state) {
+    (void) state;
+    for (token_call_kind_e kind = TOKEN_CALL_TRANSFER; kind <= TOKEN_CALL_TRANSFER_FROM; kind++) {
+        zond_tx_t tx;
+        token_metadata_t metadata;
+        token_call_t call;
+        candidate_for_kind(&tx, &metadata, kind);
+        // As after successful parser completion: the list is validated, only counts retained.
+        tx.has_access_list = true;
+        tx.access_list_addresses = 2;
+        tx.access_list_storage_keys = 3;
+        assert_true(token_call_prepare(&tx, &metadata, &call));
+        assert_int_equal(call.kind, kind);
+    }
 }
 
 static void test_zero_target_policy(void **state) {
@@ -379,6 +395,7 @@ int main(void) {
         cmocka_unit_test(test_transfer_and_format),
         cmocka_unit_test(test_no_false_clear_signing),
         cmocka_unit_test(test_zero_target_policy),
+        cmocka_unit_test(test_calls_with_validated_access_list),
         cmocka_unit_test(test_approval_and_limits),
         cmocka_unit_test(test_transfer_from_arguments),
         cmocka_unit_test(test_stream_every_boundary),

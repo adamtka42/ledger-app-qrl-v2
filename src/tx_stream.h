@@ -24,7 +24,9 @@ void tx_stream_init(tx_stream_t *s, zond_tx_t *tx);
  * Validation rules: canonical RLP only (no leading zero in
  * a length, long form only for 56+ bytes, a lone byte below 0x80 encoded as
  * itself), no leading zero in integer fields, `data` must be a string and
- * `access_list` a list.
+ * `access_list` a list of two-item tuples: a 64-byte address and a list of
+ * 32-byte storage keys. Nested headers and exact list boundaries are validated;
+ * duplicate entries/keys and empty key lists are accepted. Only counts are retained.
  *
  * @return TX_STREAM_PROCESSING while more bytes are expected,
  *         TX_STREAM_FINISHED once the outer list is complete and valid,

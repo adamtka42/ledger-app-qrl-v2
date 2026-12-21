@@ -6,10 +6,26 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 from application_client.transaction import (
     build_transaction_preimage, rlp_encode_bytes, rlp_encode_uint, rlp_length_prefix,
+    encode_access_list,
 )
 
 
 class TransactionBuilderTests(unittest.TestCase):
+    def test_access_list_reference(self):
+        self.assertEqual(encode_access_list([]), b"\xc0")
+        self.assertEqual(encode_access_list([(b"\x11" * 64, [b"\x22" * 32])]),
+                         bytes.fromhex("f866f864b840" + "11" * 64 + "e1a0" + "22" * 32))
+        self.assertEqual(encode_access_list([(bytes(64), [])]),
+                         bytes.fromhex("f845f843b840" + "00" * 64 + "c0"))
+        # Address/key duplicates are valid and remain in the signed encoding.
+        entry = (b"\x11" * 64, [b"\x22" * 32, b"\x22" * 32])
+        self.assertEqual(len(encode_access_list([entry, entry])), 275)
+        for address, keys in ((bytes(20), []), (bytes(63), []), (bytes(65), []),
+                              (bytes(64), [bytes(31)]), (bytes(64), [bytes(33)])):
+            with self.subTest(address_length=len(address), keys=keys):
+                with self.assertRaises(ValueError):
+                    encode_access_list([(address, keys)])
+
     def test_native_reference_preimage(self):
         # Existing device-test vector, before the builder was extracted.
         expected = bytes.fromhex(

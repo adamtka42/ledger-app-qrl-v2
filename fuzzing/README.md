@@ -9,6 +9,9 @@ which is the streaming RLP parser in `src/tx_stream.c` (`tx_stream_feed()`).
 Our fuzz target, `fuzz_tx_parser.c`, implements `int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)`:
 the first input byte selects the chunk size and the remaining bytes are fed to the parser chunk by chunk,
 the same way the transaction reaches the device over several APDUs.
+The harness also parses each input in one call and asserts that status, decoded
+fields and access-list counts agree with the chunked run. `seeds/` contains
+valid native/access-list seeds, duplicates, a multi-APDU list and malformed lists.
 If the application crashes, or a [sanitizer](https://github.com/google/sanitizers) detects any kind of
 access violation, the fuzzing process is stopped, a report regarding the vulnerability is shown,
 and the input that triggered the bug is written to disk under the name `crash-*`.
@@ -50,8 +53,10 @@ make -C /tmp/fuzz-build
 ### Run
 
 ```console
-# optional: a directory of seed inputs; new interesting inputs are added to it
-/tmp/fuzz-build/fuzz_tx_parser -max_total_time=60 -max_len=8192 /app/fuzzing/corpus
+# Keep generated inputs outside the repository; start from the committed seeds.
+mkdir -p /tmp/fuzz-corpus
+cp /app/fuzzing/seeds/*.bin /tmp/fuzz-corpus/
+/tmp/fuzz-build/fuzz_tx_parser -max_total_time=60 -max_len=67584 /tmp/fuzz-corpus
 ```
 
 A finding is reported with a sanitizer stack trace and the triggering input is saved as `crash-*`

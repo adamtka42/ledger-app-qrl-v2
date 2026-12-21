@@ -20,9 +20,10 @@ static inline bool all_zero(const uint8_t *data, size_t len) {
     return all_bytes_equal(data, len, 0);
 }
 
-/* A call to tx->to that carries no native value and no access list. */
+/* A call to tx->to that carries no native value. The completed transaction
+ * parser validates access lists before any clear-signing profile is selected. */
 static inline bool tx_is_plain_call(const zond_tx_t *tx) {
-    if (tx->to_len != ADDRESS_LENGTH || tx->has_access_list) return false;
+    if (tx->to_len != ADDRESS_LENGTH) return false;
     return tx->value_len <= MAX_FIELD_SIZE && all_zero(tx->value, tx->value_len);
 }
 

@@ -254,7 +254,7 @@ claim that a real token has been approved or deployed on a particular network.
   larger payloads continue to be streamed and hashed. This storage limit does not
   broaden the supported clear-signing profile.
 - Token contract and full Chain ID must match the verified descriptor.
-- Native QRL value must be zero; access list must be empty.
+- Native QRL value must be zero; a canonical access list is allowed (see below).
 
 The screen shows the sending account, token amount/symbol, actual token
 recipient, token contract, Chain ID, and maximum fees in QRL, plus optional nonce
@@ -291,8 +291,8 @@ and require a nonzero spender; a zero spender is not a revoke-all instruction.
 Revocation is `approve(nonzero_spender, 0)`. This approval feature does not
 change the established transfer policy or simulate contract execution.
 
-Other calls, mismatching descriptors, noncanonical token arguments, native
-value, or nonempty access lists follow the existing blind-signing policy; with
+Unrecognized calldata, mismatching descriptors, noncanonical token arguments or
+nonzero native value attached to token calls follow the existing blind-signing policy; with
 blind signing disabled they are rejected. NFT calls,
 routers, and general ABI decoding are outside this version's supported profile.
 
@@ -323,6 +323,45 @@ tests/venv/bin/python examples/token_call.py --test-key --operation transferFrom
 The metadata APDU and session ordering remain unchanged. This example is a UI
 and signature test, with no blockchain connection; it does not create an
 allowance or send tokens on a network.
+
+### Access lists in SIGN_TX
+
+Type-2 transactions may contain a canonical QRVM access list:
+`[[address, [storage_key, ...]], ...]`. Each address is exactly 64 bytes and each
+storage key is exactly 32 bytes; keys are hashes, not 64-byte ABI words. Tuples
+have exactly two items. Empty lists, empty key lists, zero addresses/keys and
+duplicate entries/keys are valid. Duplicates are counted separately, matching
+the network's intrinsic-gas accounting.
+
+The parser validates all nested RLP headers, lengths and container boundaries
+incrementally across APDU chunks. Only entry/key counts and fixed-size parser
+state are retained, subject to the existing 64 KiB whole-transaction cap. The
+signature covers the complete original encoding, including every access-list
+address, key and header. No new APDU or firmware build flag is required.
+
+A valid list preserves clear signing of native transfers and authenticated token
+transfer/approve/transferFrom calls. Nonempty lists add an `Access list` review
+row showing entry and storage-key counts, including duplicate addresses; individual
+addresses and keys are not displayed. The existing gas limit and maximum QRL fee
+remain visible. An access list controls gas accounting, not spending permissions,
+and the device does not simulate execution or guarantee gas savings.
+
+Unknown calldata and token calls without authenticated metadata still require
+blind signing. Malformed access lists abort the session with `B005`
+(`SW_TX_PARSING_FAIL`) even when blind signing is enabled. Empty lists preserve
+the existing review layout.
+
+To review a token transfer with a synthetic access list in Speculos:
+
+```sh
+tests/venv/bin/python examples/token_call.py --test-key \
+  --access-list examples/access_list.json --url http://127.0.0.1:5003
+```
+
+The JSON file uses `address` and `storageKeys` fields. Addresses accept `Q` or
+`0x` prefixes; storage hashes accept `0x`. The same option works with
+`--operation approve` and `--operation transferFrom --owner Q...`. The example
+verifies the returned signature without broadcasting any transaction.
 
 ## Status Words
 

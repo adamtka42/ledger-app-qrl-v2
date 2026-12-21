@@ -32,7 +32,7 @@ fixed 8-byte signing context `5a4f4e4401010000`
 | 6 | `to` | exactly 64 bytes, or empty (contract creation) |
 | 7 | `value` | ≤ 32 bytes |
 | 8 | `data` | opaque |
-| 9 | `access_list` | opaque RLP item |
+| 9 | `access_list` | canonical list of `[64-byte address, [32-byte storage key, ...]]` tuples |
 | 10 | `descriptor` | exactly `01 00 00` (ML-DSA-87) |
 | 11 | `extra_params` | reserved; must be empty, but present in the signed list |
 
@@ -43,9 +43,15 @@ of `TX_MAX_TOTAL_LEN` (64 KiB, `src/tx_types.h`) applies.
 
 The recipient length is retained for review: an empty `to` is displayed as
 `Operation: Create contract`, while a 64-byte all-zero `to` remains a recipient
-address and is displayed under `To`. Non-empty `data` (including contract
-initialization bytecode) or a non-empty access list still requires blind signing
-to be enabled and the corresponding warning to be acknowledged.
+address and is displayed under `To`. Recognized token calls with authenticated
+metadata are clear-signed; other non-empty `data` (including contract initialization
+bytecode) requires blind signing and its warning. A valid access list does not
+itself require blind signing. The review shows entry/key counts for a nonempty
+list, together with the gas limit and maximum fee; individual access-list items
+are not displayed. The entire original list is hashed and signed. Nested RLP,
+address/key lengths and tuple boundaries are checked while streaming; malformed
+lists are rejected even with blind signing enabled. Duplicates, zero addresses/keys
+and empty key lists are allowed. The list is not retained in RAM.
 
 The full on-chain transaction appends `signature` (4,627 bytes) and
 `public_key` (2,592 bytes) after `extra_params`; the device never receives or

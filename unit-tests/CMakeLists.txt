@@ -66,6 +66,10 @@ add_library(tx_stream ../src/tx_stream.c)
 target_link_libraries(test_tx_stream PUBLIC tx_stream cmocka gcov)
 add_test(test_tx_stream test_tx_stream)
 
+add_executable(test_access_list test_access_list.c)
+target_link_libraries(test_access_list PRIVATE tx_stream cmocka gcov)
+add_test(test_access_list test_access_list)
+
 add_executable(test_validate_transaction
     test_validate_transaction.c
     ../src/ui/action/validate.c

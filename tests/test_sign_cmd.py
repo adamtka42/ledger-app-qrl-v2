@@ -13,6 +13,7 @@ from application_client.boilerplate_command_sender import (
     BoilerplateCommandSender, CLA, InsType, Errors, MAX_APDU_LEN,
 )
 
+from application_client.token_calls import enable_blind_signing
 from application_client.transaction_helpers import (
     SIGNING_CONTEXT, PK_LEN, SIG_LEN, get_public_key_chunks, get_signature_chunks,
 )
@@ -134,25 +135,6 @@ def build_preimage(data: bytes, access_list: bytes = b"\xc0", to: bytes = _TO) -
                                       value=100_000_000_000_000_000, data=data, access_list=access_list)
 
 
-def enable_blind_signing(device: Device, navigator: Navigator) -> None:
-    """Enable the setting through the same UI a user must navigate."""
-    if device.is_nano:
-        for text in ("App settings", "Blind signing", "Back"):
-            navigator.navigate_until_text(
-                NavInsID.RIGHT_CLICK,
-                [NavInsID.BOTH_CLICK],
-                text=text,
-                screen_change_before_first_instruction=False,
-            )
-    else:
-        navigator.navigate(
-            [
-                NavInsID.USE_CASE_HOME_SETTINGS,
-                NavIns(NavInsID.TOUCH, (200, 113)),  # First setting: Blind signing.
-                NavInsID.USE_CASE_SETTINGS_MULTI_PAGE_EXIT,
-            ],
-            screen_change_before_first_instruction=False,
-        )
 
 
 @pytest.mark.parametrize("recipient,data", [
@@ -224,7 +206,10 @@ def test_sign_tx_large_payload(backend: BackendInterface,
     assert len(transaction) > 3000
 
     with client.sign_tx(path=path, transaction=transaction):
-        scenario_navigator.review_approve_with_warning(do_comparison=False)
+        if payload_field == "calldata":
+            scenario_navigator.review_approve_with_warning(do_comparison=False)
+        else:
+            scenario_navigator.review_approve(do_comparison=False)
 
     response = client.get_async_response()
     assert response is not None

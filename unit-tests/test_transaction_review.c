@@ -90,7 +90,8 @@ void nbgl_useCaseReview(int type,
     (void) finish;
     assert_int_equal(type, TYPE_TRANSACTION);
     const bool transfer_from = G_context.tx_info.token_call.kind == TOKEN_CALL_TRANSFER_FROM;
-    assert_int_equal(pairs->nbPairs, transfer_from ? 11 : 9);
+    const bool access_list = G_context.tx_info.tx_data.has_access_list;
+    assert_int_equal(pairs->nbPairs, (transfer_from ? 11 : 9) + (access_list ? 1 : 0));
     assert_non_null(pairs->pairs);
     if (transfer_from) {
         char expected[1 + ADDRESS_SIZE * 2 + 1];
@@ -114,8 +115,15 @@ void nbgl_useCaseReview(int type,
         assert_true(
             format_checksummed_address(G_context.tx_info.tx_data.to, expected, sizeof(expected)));
         assert_string_equal(rows[4].value, expected);
-        assert_string_equal(rows[9].item, "Nonce");
-        assert_string_equal(rows[10].item, "Transaction hash");
+        assert_string_equal(rows[9 + (access_list ? 1 : 0)].item, "Nonce");
+        assert_string_equal(rows[10 + (access_list ? 1 : 0)].item, "Transaction hash");
+    }
+    if (access_list) {
+        const nbgl_contentTagValue_t *row = &pairs->pairs[transfer_from ? 9 : 7];
+        assert_string_equal(row->item, "Access list");
+        assert_string_equal(
+            row->value,
+            transfer_from ? "2 entries\n3 storage keys" : "1 entry\n0 storage keys");
     }
     spinner = false;
     review_callback = choice;
@@ -369,6 +377,13 @@ static void test_transfer_from_review(void **state) {
     assert_int_equal(menu_calls, 0);
     assert_int_equal(nvm_writes, 0);
 
+    G_context.tx_info.tx_data.has_access_list = true;
+    G_context.tx_info.tx_data.access_list_addresses = 2;
+    G_context.tx_info.tx_data.access_list_storage_keys = 3;
+    ui_display_transaction_bs_choice(false, &G_context.tx_info.tx_data);
+    assert_int_equal(review_calls, 2);
+    assert_int_equal(nvm_writes, 0);
+
     // The additional owner formatting path must discard the session on failure.
     start_session(ADDRESS_FAIL, 2);
     G_context.tx_info.token_call.kind = TOKEN_CALL_TRANSFER_FROM;
@@ -378,6 +393,16 @@ static void test_transfer_from_review(void **state) {
     assert_int_equal(review_calls, 0);
 }
 
+static void test_native_access_list_review(void **state) {
+    (void) state;
+    start_session(NO_FAULT, 0);
+    G_context.tx_info.tx_data.has_access_list = true;
+    G_context.tx_info.tx_data.access_list_addresses = 1;
+    ui_display_transaction_bs_choice(false, &G_context.tx_info.tx_data);
+    assert_int_equal(review_calls, 1);
+    assert_int_equal(nvm_writes, 0);
+}
+
 int main(void) {
     const struct CMUnitTest tests[] = {
         cmocka_unit_test(test_preparation_failure_returns_home),
@@ -385,6 +410,7 @@ int main(void) {
         cmocka_unit_test(test_review_status_matches_signature_result),
         cmocka_unit_test(test_rejection_status),
         cmocka_unit_test(test_transfer_from_review),
+        cmocka_unit_test(test_native_access_list_review),
     };
     return cmocka_run_group_tests(tests, NULL, NULL);
 }
