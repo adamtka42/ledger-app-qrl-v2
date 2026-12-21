@@ -7,6 +7,22 @@ def test_app_mainmenu(device: Device,
                       navigator: Navigator,
                       test_name: str,
                       default_screenshot_path: str) -> None:
+    if device.type == DeviceType.APEX_P:
+        navigator.navigate_and_compare(
+            default_screenshot_path,
+            test_name,
+            [
+                NavInsID.USE_CASE_HOME_SETTINGS,
+                NavIns(NavInsID.TOUCH, (200, 113)),  # Enable blind signing.
+                NavIns(NavInsID.TOUCH, (200, 113)),  # Restore the default.
+                NavInsID.USE_CASE_SETTINGS_NEXT,  # Transaction hash is on its own page.
+                NavInsID.USE_CASE_SETTINGS_NEXT,  # App information.
+                NavInsID.USE_CASE_SETTINGS_MULTI_PAGE_EXIT,
+            ],
+            screen_change_before_first_instruction=False,
+        )
+        return
+
     # Navigate in the main menu
     instructions = []
     if device.is_nano:

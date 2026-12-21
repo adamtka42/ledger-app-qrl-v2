@@ -2,7 +2,7 @@
 
 Ledger hardware wallet application for QRL v2.0, the post-quantum blockchain.
 Signs QRL v2.0 dynamic-fee transactions with **ML-DSA-87** (FIPS 204) using
-keys derived on-device. Supports Nano S+, Nano X, Stax, and Flex.
+keys derived on-device. Supports Nano S+, Nano X, Stax, Flex, and Nano Gen5.
 
 - **Signature scheme:** ML-DSA-87 with 2,592-byte public keys, 4,627-byte
   hedged signatures, and a descriptor-bound 8-byte signing context
@@ -27,7 +27,8 @@ docker run --rm -v "$PWD:/app" -w /app \
     bash -c 'BOLOS_SDK=$NANOSP_SDK make -j'
 ```
 
-Substitute `$NANOX_SDK`, `$STAX_SDK`, or `$FLEX_SDK` for the other targets.
+Substitute `$NANOX_SDK`, `$STAX_SDK`, `$FLEX_SDK`, or `$APEX_P_SDK` (Nano Gen5)
+for the other targets.
 
 ## Test
 
@@ -42,6 +43,7 @@ docker run --rm -v "$PWD:/app" -w /app/tests <image-with-test-deps> \
 (Add the packages from `tests/requirements.txt` to the dev-tools image's
 `/opt/venv` once with `pip install -r tests/requirements.txt`.)
 
+For Nano Gen5, run `pytest --device apex_p` after building with `$APEX_P_SDK`.
 Screen snapshots regenerate with `--golden_run` after intentional UI changes.
 
 ### End-to-end devnet test

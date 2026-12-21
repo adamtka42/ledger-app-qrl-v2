@@ -56,8 +56,24 @@ int ui_display_address() {
         return io_send_sw(SW_DISPLAY_ADDRESS_FAIL);
     }
 
+    const nbgl_contentTagValueList_t *details = NULL;
+#ifdef TARGET_APEX_P
+    // Keep the full address and its QR code on the first review page. NBGL
+    // puts the derivation path and confirmation on the following page.
+    static char path[sizeof("44'/238'/2147483647'/2147483647/2147483647")];
+    static nbgl_contentTagValue_t pair;
+    static nbgl_contentTagValueList_t list;
+    if (!bip32_path_format(G_context.bip32_path, G_context.bip32_path_len, path, sizeof(path)))
+        return io_send_sw(SW_DISPLAY_ADDRESS_FAIL);
+    pair.item = "Derivation path";
+    pair.value = path;
+    pair.forcePageStart = true;
+    list.nbPairs = 1;
+    list.pairs = &pair;
+    details = &list;
+#endif
     nbgl_useCaseAddressReview(g_address,
-                              NULL,
+                              details,
                               &ICON_APP_BOILERPLATE,
                               "Verify QRL v2.0 address",
                               NULL,

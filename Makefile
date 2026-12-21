@@ -40,6 +40,7 @@ ICON_NANOX = icons/app_qrl_14px.gif
 ICON_NANOSP = icons/app_qrl_14px.gif
 ICON_STAX = icons/app_qrl_32px.gif
 ICON_FLEX = icons/app_qrl_40px.gif
+ICON_APEX_P = icons/app_qrl_32px.gif
 
 # With the Nano NBGL Design, the Home Screen icon is the reverse of the App icon:
 # It should be on white background, with rounded corners.
@@ -112,3 +113,13 @@ ENABLE_NBGL_QRCODE = 1
 #DISABLE_DEBUG_THROW = 1
 
 include $(BOLOS_SDK)/Makefile.standard_app
+
+# The SDK discovers every file in glyphs/. Only include the artwork used
+# by this target so the glyph sizes match the device manifest.
+ifeq ($(TARGET_NAME),TARGET_APEX_P)
+GLYPH_FILES := $(filter-out glyphs/home_qrl_14px.gif glyphs/app_qrl_64px.gif,$(GLYPH_FILES))
+else ifneq (,$(filter TARGET_STAX TARGET_FLEX,$(TARGET_NAME)))
+GLYPH_FILES := $(filter-out glyphs/home_qrl_14px.gif glyphs/app_qrl_48px.gif,$(GLYPH_FILES))
+else ifneq (,$(filter TARGET_NANOX TARGET_NANOS2,$(TARGET_NAME)))
+GLYPH_FILES := $(filter-out glyphs/app_qrl_48px.gif glyphs/app_qrl_64px.gif,$(GLYPH_FILES))
+endif
