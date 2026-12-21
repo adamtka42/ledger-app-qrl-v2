@@ -59,6 +59,8 @@ ML-DSA verification, malformed APDUs and isolation from transaction sessions.
 `fixtures/typed_data.txt`, cross-checked with go-qrl's `TypedDataAndHash`.
 It covers nested structs, arrays, 512-bit integers, empty/long values, all
 streaming split positions, truncation, trailing bytes and canonical values.
+The `binary` vector covers UTF-8 and embedded NUL. Tests also check the
+boundary between plain text and hex review for individual strings.
 `tests/test_typed_data_cmd.py` additionally checks UI, signatures, malformed
 schemas, review limits and isolation from transaction/personal-message sessions.
 `test_permit` covers token spending permits: deadline dates across leap years

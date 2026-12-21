@@ -202,7 +202,8 @@ static typed_data_page_length_t page_length(void) {
 
 static void test_review_roundtrip(void **state) {
     (void) state;
-    const char *names[] = {"permission", "wide", "long_values", "nested", "arrays", "empty_struct"};
+    const char *names[] =
+        {"permission", "wide", "long_values", "nested", "arrays", "empty_struct", "binary"};
     typed_data_t whole;
     uint8_t bytes[TYPED_DATA_MAX_PAYLOAD];
     for (size_t sample = 0; sample < sizeof(names) / sizeof(names[0]); sample++) {

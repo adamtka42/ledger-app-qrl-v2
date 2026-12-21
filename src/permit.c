@@ -110,8 +110,8 @@ static bool format_limit(const uint8_t *value,
 bool permit_prepare(typed_data_t *data, const token_metadata_t *metadata) {
     if (data == NULL || !data->finished) return false;
     data->permit_kind = PERMIT_NONE;
-    if (metadata == NULL || !metadata->verified || !is_permit_schema(data) ||
-        !domain_is_token(data, metadata))
+    if (metadata == NULL || !metadata->verified || data->has_hex_strings ||
+        !is_permit_schema(data) || !domain_is_token(data, metadata))
         return true;
 
     const uint8_t first = data->types[data->primary_type].first_field;

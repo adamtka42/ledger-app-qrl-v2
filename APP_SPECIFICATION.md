@@ -299,8 +299,14 @@ Missing chain ID or verifying contract is explicitly shown as `Not specified`.
 Integer widths N are multiples of 8 from 8 through 512. The `int`/`uint`
 aliases mean 512 bits. Only one-dimensional dynamic arrays are supported.
 Limits: 8 type definitions, 32 fields across the schema, 4 levels of struct
-nesting, 8 elements per array, and 256 bytes per dynamic value. Strings accept
-printable ASCII and at most 16 LF bytes; other UTF-8/control bytes are rejected.
+nesting, 8 elements per array, and 256 bytes per dynamic value.
+The device chooses a display format separately for each string, including
+domain values and individual array elements. Printable ASCII with up to 16
+LF bytes is shown as text. For any other input, including non-ASCII UTF-8,
+NUL, malformed UTF-8 or extra LF bytes, the device shows the entire value
+as lowercase hex with a single `0x` prefix. The field header includes the
+original byte count and `hex`. Each fragment is labelled `Hex value N`,
+where N matches the field number. The type remains `string`.
 The combined prepared review is limited to 4096 bytes and 64 pairs after
 device-specific pagination. Exceeding any limit rejects the request rather
 than truncating or hiding values.
@@ -312,8 +318,10 @@ must validate these constraints before requesting a signature:
 
 - Domain fields must follow the canonical order listed above, even though
   other struct fields retain their declared order.
-- Text strings require printable ASCII and LF; arbitrary UTF-8 and other control
-  characters are rejected. Binary `bytes` values are not subject to this text restriction.
+- Encode JSON string values as UTF-8 without normalization. Lengths count
+  encoded bytes. The device hashes the exact wire bytes, including any bytes
+  after NUL. A literal `0x` in a string remains text. Schema identifiers and
+  signed filter labels still follow their ASCII rules.
 - An `intN` must be in `[-2^(N-1), 2^(N-1)-1]` and use canonical 64-byte sign
   extension; values outside the signed range are rejected.
 - Type graphs must be acyclic and fit four struct levels on every path, including
@@ -368,6 +376,8 @@ device clear-signs it like a token approval when all of the following hold:
   with these names, types and order;
 - the domain contains `chainId` and `verifyingContract`, no `salt`, and both
   equal the Chain ID and token contract of the verified metadata.
+  If a domain string requires hex display, the device keeps the full generic
+  review so that the signer can inspect those bytes.
 
 The review then shows the signing account, the spending limit with the token's
 symbol and decimals, the spender, the token contract, the Chain ID, the
@@ -405,7 +415,8 @@ tests/venv/bin/python examples/typed_data.py --url http://127.0.0.1:5003
 
 The default example is a `SpendingPermission` for Example DEX. It only produces
 an off-chain signature and does not execute an approval or send a transaction.
-Use `--sample wide` for the Go golden vector, `--json-file document.json` for
+Use `--sample binary` to review a plain subject and a UTF-8 string containing
+NUL. Use `--sample wide` for the Go golden vector, `--json-file document.json` for
 custom definitions/values, `--print-example` to print JSON, or `--dry-run` to
 calculate the payload/hash without sending. `--output /tmp/typed.json` saves
 public signature verification data. The script verifies the signature locally.

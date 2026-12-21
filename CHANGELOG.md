@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Typed data supports UTF-8 and control bytes in string values. The device shows each affected value in full as hex and signs the original bytes.
+
 - Typed messages can use issuer-authenticated field labels, token amounts and UTC dates through `PROVIDE_TYPED_FILTER` (`INS 0x13`), preserving full review and the original message hash; see `doc/TYPED_DATA_FILTERS.md`
 
 - Personal messages of up to 1024 bytes of printable ASCII are signed in the QRL signed-message format through the new `SIGN_PERSONAL_MESSAGE` command (`INS 0x08`), after the account, the byte count and the complete message are reviewed on the device; see `APP_SPECIFICATION.md`

@@ -11,7 +11,9 @@ from ragger.bip import pack_derivation_path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 from application_client.transaction_helpers import SIGNING_CONTEXT
-from application_client.typed_data import PATH, encode_typed_data, permission_example, typed_data_hash, wide_example
+from application_client.typed_data import (
+    PATH, binary_example, encode_typed_data, permission_example, typed_data_hash, wide_example,
+)
 
 
 def main():
@@ -20,13 +22,13 @@ def main():
     parser.add_argument("--path", default=PATH)
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--json-file", type=Path, help="QRL types, primaryType, domain and message")
-    source.add_argument("--sample", choices=("permission", "wide"), default="permission")
+    samples = {"permission": permission_example, "wide": wide_example, "binary": binary_example}
+    source.add_argument("--sample", choices=samples, default="permission")
     parser.add_argument("--print-example", action="store_true", help="Print the chosen JSON without sending")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--output", type=Path, help="Save public signature verification data")
     args = parser.parse_args()
-    document = (json.loads(args.json_file.read_text()) if args.json_file else
-                wide_example() if args.sample == "wide" else permission_example())
+    document = json.loads(args.json_file.read_text(encoding="utf-8")) if args.json_file else samples[args.sample]()
     payload = encode_typed_data(document)
     digest = typed_data_hash(document)
     if args.print_example:

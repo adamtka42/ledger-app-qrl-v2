@@ -76,6 +76,7 @@ typedef struct {
     uint8_t domain_hash[32];
     const struct typed_filter_context_s *filters;
     bool hash_only;
+    bool has_hex_strings;  // A compact permit review would hide these bytes.
     uint32_t expected_len;
     size_t received_len;
     size_t cursor;

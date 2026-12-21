@@ -82,8 +82,10 @@ A hash-only pass validates the complete message and records value offsets. After
 binding the formats, the device replays parsing to create the full review and
 checks that the digest is identical. Every field retains its canonical path/type
 header. Signed labels are displayed within that field's header, and formatted
-values use short device-owned `Value N` titles so an issuer label cannot impersonate
-`Sign with` or other device rows. All fragments remain mandatory on Nano and touch
+values use device-owned titles so an issuer label cannot impersonate `Sign with`
+or other device rows. The usual title is `Value N`. If a string requires hex
+review, the device marks its header with `hex` and uses `Hex value N` on each
+fragment, even with a signed raw label. All fragments remain mandatory on Nano and touch
 devices. Dates use a line break between date and time to keep UTC together.
 
 Format records take precedence over the specialised Permit view. This prevents a

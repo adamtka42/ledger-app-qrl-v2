@@ -148,6 +148,10 @@ def salted(doc):
     doc["domain"]["salt"] = "0x" + "66" * 32
 
 
+def binary_domain(doc):
+    doc["domain"]["name"] = "A\0B"
+
+
 def unbound(doc):
     doc["types"][DOMAIN_TYPE] = doc["types"][DOMAIN_TYPE][:3]
     del doc["domain"]["verifyingContract"]
@@ -156,9 +160,10 @@ def unbound(doc):
 @pytest.mark.parametrize("metadata,mutation", [
     (other_token, None), (other_chain, None), (None, None),
     (make_test_metadata, renamed), (make_test_metadata, reordered), (make_test_metadata, narrowed),
+    (make_test_metadata, binary_domain),
     (make_test_metadata, extended), (make_test_metadata, salted), (make_test_metadata, unbound),
 ], ids=["other_token", "other_chain", "no_metadata", "renamed", "reordered", "narrowed",
-        "extended", "salted", "unbound"])
+        "binary_domain", "extended", "salted", "unbound"])
 def test_unrecognised_permit_keeps_generic_review(backend, token_issuer, scenario_navigator,
                                                   monkeypatch, metadata, mutation):
     """Anything but the exact permit of the verified token shows every raw field."""
@@ -173,6 +178,8 @@ def test_unrecognised_permit_keeps_generic_review(backend, token_issuer, scenari
                     token_metadata=metadata() if metadata is not None else None)
     assert "Review typed data" in texts and "Primary type" in texts
     assert not shows_permit(texts)
+    if mutation is binary_domain:
+        assert "Hex value 1" in texts and "0x410042" in texts
     assert not any(text.startswith("Spending limit") for text in texts)
 
 

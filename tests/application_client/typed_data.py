@@ -59,19 +59,22 @@ def _integer(value):
     return value
 
 
-def _bytes_word(kind, width, value):
+def _dynamic_bytes(kind, value):
     if kind == "string":
         if not isinstance(value, str):
             raise ValueError("Expected text")
-        raw = value.encode("ascii")
-        if len(raw) > MAX_VALUE or raw.count(b"\n") > 16 or any(c != 10 and not 32 <= c <= 126 for c in raw):
-            raise ValueError("Text must be printable ASCII/LF, up to 256 bytes and 16 LF")
-        return keccak256(raw).ljust(64, b"\0")
+        raw = value.encode("utf-8")
+    else:
+        raw = _binary(value)
+    if len(raw) > MAX_VALUE:
+        raise ValueError(f"{kind} exceeds {MAX_VALUE} bytes")
+    return raw
+
+
+def _bytes_word(kind, width, value):
+    if kind in ("string", "bytes"):
+        return keccak256(_dynamic_bytes(kind, value)).ljust(64, b"\0")
     raw = _binary(value)
-    if kind == "bytes":
-        if len(raw) > MAX_VALUE:
-            raise ValueError("Byte value exceeds 256 bytes")
-        return keccak256(raw).ljust(64, b"\0")
     if len(raw) != width:
         raise ValueError("Wrong fixed bytes length")
     return raw.ljust(64, b"\0")
@@ -166,11 +169,11 @@ def _encode_value(type_name, value, types, depth):
         if not isinstance(value, dict) or set(value) != {f["name"] for f in types[type_name]}:
             raise ValueError("Values must exactly match the schema fields")
         return b"".join(_encode_value(f["type"], value[f["name"]], types, depth + 1) for f in types[type_name])
-    word = _value_word(type_name, value, types, depth)
     kind, width = _primitive(type_name)
     if kind in ("string", "bytes"):
-        raw = value.encode("ascii") if kind == "string" else _binary(value)
+        raw = _dynamic_bytes(kind, value)
         return len(raw).to_bytes(2, "big") + raw
+    word = _value_word(type_name, value, types, depth)
     if kind == "bool":
         return word[-1:]
     if kind == "fixed":
@@ -252,6 +255,16 @@ def permission_example():
         "primaryType": "SpendingPermission",
         "domain": {"name": "Example DEX", "version": "1", "chainId": "1", "verifyingContract": "Q" + "22" * 64},
         "message": {"spender": "Q" + "11" * 64, "limit": "25000000", "nonce": "1", "validUntil": "2000000000"},
+    }
+
+
+def binary_example():
+    """Only the message text needs hex review, including the bytes after NUL."""
+    return {
+        "types": {DOMAIN_TYPE: [{"name": "name", "type": "string"}],
+                  "Note": [{"name": "subject", "type": "string"}, {"name": "text", "type": "string"}]},
+        "primaryType": "Note", "domain": {"name": "Example"},
+        "message": {"subject": "Invoice", "text": "Łódź\0QRL"},
     }
 
 

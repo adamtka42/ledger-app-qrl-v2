@@ -72,10 +72,9 @@ static void test_go_vectors(void **state) {
     }
 }
 
-static void test_all_stream_splits(void **state) {
-    (void) state;
+static void check_stream_splits(const char *name) {
     uint8_t bytes[TYPED_DATA_MAX_PAYLOAD], digest[32];
-    size_t length = vector("nested", bytes, digest);
+    size_t length = vector(name, bytes, digest);
     for (size_t split = 0; split <= length; split++) {
         assert_true(typed_data_init(&data, length));
         assert_true(typed_data_feed(&data, bytes, split));
@@ -83,6 +82,70 @@ static void test_all_stream_splits(void **state) {
         assert_true(typed_data_finish(&data, NULL));
         assert_memory_equal(data.digest, digest, 32);
     }
+}
+
+static void test_all_stream_splits(void **state) {
+    (void) state;
+    check_stream_splits("nested");
+    check_stream_splits("binary");  // Includes splits inside UTF-8 characters.
+}
+
+static void test_string_review(void **state) {
+    (void) state;
+    uint8_t bytes[TYPED_DATA_MAX_PAYLOAD], digest[32];
+    size_t length = vector("binary", bytes, digest);
+    assert_true(typed_data_init(&data, length));
+    assert_true(typed_data_feed(&data, bytes, length));
+    assert_true(typed_data_finish(&data, NULL));
+    assert_memory_equal(data.payload, bytes, length);
+    assert_memory_equal(data.digest, digest, sizeof(digest));
+    assert_true(data.has_hex_strings);
+    assert_int_equal(data.pair_count, 6);
+    assert_string_equal(data.review + data.pairs[3].value, "Invoice");
+    assert_string_equal(data.review + data.pairs[4].value, "message.text\nstring, 11 bytes, hex");
+    assert_string_equal(data.review + data.pairs[5].label, "Hex value 3");
+    assert_string_equal(data.review + data.pairs[5].value, "0xc581c3b364c5ba0051524c");
+
+    /* Replace the last length-prefixed value without changing the schema. */
+    const size_t offset = data.value_offset[2];
+    char lines[18];
+    memset(lines, '\n', 17);
+    lines[17] = '\0';
+    const struct {
+        const char *raw;
+        size_t size;
+        const char *expected;
+        bool hex;
+    } cases[] = {
+        {"", 0, "<empty string>", false},
+        {"0xc581", 6, "0xc581", false},
+        {lines, 16, lines + 1, false},
+        {lines, 17, "0x0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a", true},
+        {"\0x\0", 3, "0x007800", true},
+        {"A\r\nB", 4, "0x410d0a42", true},
+        {"A\tB", 3, "0x410942", true},
+        {"~\x7f", 2, "0x7e7f", true},
+        {"\xff", 1, "0xff", true},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        bytes[offset - 1] = (uint8_t) cases[i].size;
+        memcpy(bytes + offset, cases[i].raw, cases[i].size);
+        length = offset + cases[i].size;
+        assert_true(typed_data_init(&data, length));
+        assert_true(typed_data_feed(&data, bytes, length));
+        assert_true(typed_data_finish(&data, NULL));
+        assert_int_equal(data.has_hex_strings, cases[i].hex);
+        assert_string_equal(data.review + data.pairs[5].label,
+                            cases[i].hex ? "Hex value 3" : "text");
+        assert_string_equal(data.review + data.pairs[5].value, cases[i].expected);
+    }
+    // A complete 257-byte value must fail even when there is room in the review.
+    memset(bytes + offset, 0xff, 257);
+    bytes[offset - 2] = 1;
+    bytes[offset - 1] = 1;
+    assert_true(typed_data_init(&data, offset + 257));
+    assert_true(typed_data_feed(&data, bytes, offset + 257));
+    assert_false(typed_data_finish(&data, NULL));
 }
 
 static void test_truncation_and_trailing_data(void **state) {
@@ -391,6 +454,7 @@ int main(void) {
     const struct CMUnitTest tests[] = {
         cmocka_unit_test(test_go_vectors),
         cmocka_unit_test(test_all_stream_splits),
+        cmocka_unit_test(test_string_review),
         cmocka_unit_test(test_truncation_and_trailing_data),
         cmocka_unit_test(test_canonical_values_and_limits),
         cmocka_unit_test(test_type_and_field_identifiers),

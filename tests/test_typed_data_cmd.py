@@ -11,7 +11,7 @@ from application_client.boilerplate_command_sender import BoilerplateCommandSend
 from application_client.personal_message import personal_message_hash
 from application_client.transaction_helpers import SIGNING_CONTEXT, get_public_key_chunks, get_signature_chunks
 from application_client.typed_data import (
-    DOMAIN_TYPE, MAX_PAYLOAD, PATH, encode_typed_data, permission_example, typed_data_hash, wide_example,
+    DOMAIN_TYPE, MAX_PAYLOAD, PATH, binary_example, encode_typed_data, permission_example, typed_data_hash, wide_example,
 )
 
 
@@ -118,13 +118,14 @@ def send(backend, data=b"", *, p1=2, p2=0):
     ("permission", "approve"), ("wide", "approve"), ("nested", "approve"),
     ("arrays", "approve"), ("long", "approve"), ("deep", "approve"),
     ("account_field", "approve"), ("identifiers", "approve"),
+    ("binary", "approve"), ("binary", "reject"),
     ("negative", "approve"), ("permission", "reject"),
 ])
 def test_typed_data_review(backend, scenario_navigator, monkeypatch, sample, decision):
     doc = {"permission": permission_example, "wide": wide_example, "nested": nested_example,
            "arrays": array_example, "long": long_example, "deep": deep_example,
            "account_field": account_field_example, "identifiers": identifier_example,
-           "negative": negative_example}[sample]()
+           "negative": negative_example, "binary": binary_example}[sample]()
     payload = encode_typed_data(doc)
     client = BoilerplateCommandSender(backend)
     client.get_public_key(PATH)
@@ -163,6 +164,11 @@ def test_typed_data_review(backend, scenario_navigator, monkeypatch, sample, dec
         return
     with client.sign_typed_data(PATH, payload):
         scenario_navigator.review_approve(test_name=name)
+    if sample == "binary":
+        visible = "".join(screen_texts)
+        assert "Invoice" in visible
+        assert "Hex value 3" in visible
+        assert "0xc581c3b364c5ba0051524c" in visible
     if sample == "account_field":
         assert any(re.fullmatch(r"Sign with(?: \(\d+/\d+\))?", text) for text in screen_texts)
         assert any(re.fullmatch(r"Account(?: \(\d+/\d+\))?", text) for text in screen_texts)
@@ -183,28 +189,47 @@ def test_typed_data_review(backend, scenario_navigator, monkeypatch, sample, dec
     assert not ML_DSA_87.verify(public_key, digest, signature, ctx=b"")
     assert not ML_DSA_87.verify(public_key, personal_message_hash(json.dumps(doc).encode()), signature, ctx=SIGNING_CONTEXT)
     changed = deepcopy(doc)
-    changed["domain"]["name"] += "!"
+    if sample == "binary":
+        changed["message"]["text"] = "Łódź\0XRL"
+    else:
+        changed["domain"]["name"] += "!"
     assert not ML_DSA_87.verify(public_key, typed_data_hash(changed), signature, ctx=SIGNING_CONTEXT)
     with pytest.raises(ExceptionRAPDU) as exc:
         send(backend, p2=1)
     assert exc.value.status == Errors.SW_BAD_STATE
 
 
+def test_binary_string_encoding():
+    doc = binary_example()
+    assert encode_typed_data(doc).endswith(bytes.fromhex("000bc581c3b364c5ba0051524c"))
+    doc["message"]["text"] = "ż" * 128 + "x"
+    for encode in (encode_typed_data, typed_data_hash):
+        with pytest.raises(ValueError, match="256 bytes"):
+            encode(doc)
+    doc["message"]["text"] = "é"
+    composed = typed_data_hash(doc)
+    doc["message"]["text"] = "e\u0301"
+    assert typed_data_hash(doc) != composed
+
+
 @pytest.mark.parametrize("kind,value", [
     ("int128", -(2**127)), ("int256", -(2**255)), ("int512", -(2**511)),
+    ("string", "ż" * 128), ("string", "\n" * 17),
     ("string", "-" + "63739682910296196688" * 6),
     ("string", "_" + "63739682910296196688" * 6),
     ("string", " " + "63739682910296196688" * 6),
     ("string", "Line\n_" + "63739682910296196688" * 6),
     ("string", "W" * 229 + "END OF TEXT" + "\n" * 16),
     ("string", "\n" * 16 + "_" + "63739682910296196688" * 6),
-], ids=["minimum_int128", "minimum_int256", "minimum_int512", "hyphen", "underscore", "space", "line_start",
-        "trailing_lf", "leading_lf"])
+], ids=["minimum_int128", "minimum_int256", "minimum_int512", "binary_max", "binary_lf",
+        "hyphen", "underscore", "space", "line_start", "trailing_lf", "leading_lf"])
 def test_typed_data_rendered_value(backend, scenario_navigator, monkeypatch, kind, value):
     field = "text" if kind == "string" else "amount"
     doc = wide_example()
     doc["types"]["WideValues"] = [{"name": field, "type": kind}]
     doc["message"] = {field: value}
+    as_hex = kind == "string" and (not value.isascii() or value.count("\n") > 16)
+    title_label = "Hex value 2" if as_hex else field
     client = BoilerplateCommandSender(backend)
     client.get_public_key(PATH)
     public_key = get_public_key_chunks(backend)
@@ -216,7 +241,7 @@ def test_typed_data_rendered_value(backend, scenario_navigator, monkeypatch, kin
         assert "More" not in texts
         assert not any(re.search(r"\(\d+/\d+\).*\(\d+/\d+\)", text) for text in texts)
         for index, title in enumerate(texts):
-            if re.fullmatch(rf"{field}(?: \(\d+/\d+\))?", title):
+            if re.fullmatch(rf"{title_label}(?: \(\d+/\d+\))?", title):
                 # Footer controls are not part of the field. Keep all value
                 # characters, including spaces, and ignore visual line breaks.
                 rendered = "".join(text for text in texts[index + 1:]
@@ -229,7 +254,7 @@ def test_typed_data_rendered_value(backend, scenario_navigator, monkeypatch, kin
     monkeypatch.setattr(backend, "compare_screen_with_text", capture_page)
     with client.sign_typed_data(PATH, encode_typed_data(doc)):
         scenario_navigator.review_approve(do_comparison=False)
-    expected = str(value).replace("\n", "")
+    expected = "0x" + value.encode().hex() if as_hex else str(value).replace("\n", "")
     displayed = "".join(pages.values()).replace("\n", "")
     assert displayed == expected, (len(displayed), len(expected), pages)
     signature = get_signature_chunks(backend, client.get_async_response().data, ins=InsType.SIGN_TYPED_DATA)
@@ -336,7 +361,14 @@ def invalid_payload(case):
     elif case == "primary": payload[2] = 0
     elif case == "trailing": payload += b"\0"
     elif case == "truncated": payload = payload[:-1]
-    elif case == "bad_text": payload[payload.index(b"QRL VM64 Golden")] = 0xff
+    elif case == "binary_identifier":
+        payload[payload.index(b"WideValues")] = 0xff
+    elif case == "binary_empty_domain":
+        payload = payload.replace(b"\x00\x0fQRL VM64 Golden", b"\x00\x00")
+    elif case == "binary_review_budget":
+        doc["types"]["WideValues"] = [{"name": "notes", "type": "string[]"}]
+        doc["message"] = {"notes": ["ż" * 128] * 8}
+        payload = encode_typed_data(doc)
     elif case == "integer_padding":
         doc["types"]["WideValues"][0]["type"] = "uint8"
         doc["message"]["amount"] = 1
@@ -390,7 +422,8 @@ def invalid_payload(case):
 
 
 @pytest.mark.parametrize("case", ["hash_only", "ethereum_preimage", "version", "primary", "trailing",
-    "truncated", "bad_text", "integer_padding", "bool", "review_budget", "cycle", "unknown",
+    "truncated", "binary_identifier", "binary_empty_domain", "binary_review_budget",
+    "integer_padding", "bool", "review_budget", "cycle", "unknown",
     "duplicate_type", "duplicate_field", "bad_identifier", "device_label", "bad_width", "fixed_array",
     "ethereum_domain", "domain_type", "shadow_type", "deep_schema",
     "underscore_primary", "underscore_nested", "underscore_array", "underscore_unused"])

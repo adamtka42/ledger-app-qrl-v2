@@ -19,7 +19,7 @@ typedef struct {
     const char *field_names[6];
     const char *field_types[6];
     size_t field_count;
-    bool with_contract, with_salt, extra_type;
+    bool with_contract, with_salt, extra_type, binary_domain;
     uint8_t chain_id;
     uint8_t contract_byte;
     uint8_t value[32];
@@ -90,7 +90,7 @@ static void build(const permit_case_t *c) {
         put_field("flag", "bool");
     }
     /* Domain values. */
-    put("\x00\x0aTest Token", 12);
+    put(c->binary_domain ? "\x00\x0aTest\0Token" : "\x00\x0aTest Token", 12);
     put("\x00\x01"
         "1",
         3);
@@ -280,6 +280,9 @@ static void test_other_messages_keep_generic_review(void **state) {
     token_metadata_t metadata = token();
     permit_case_t c = STANDARD;
 
+    c.binary_domain = true;
+    assert_generic(&c, &metadata);
+    c.binary_domain = false;
     assert_generic(&c, NULL);
     metadata.verified = false;
     assert_generic(&c, &metadata);

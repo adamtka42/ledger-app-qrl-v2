@@ -44,7 +44,7 @@ def assert_reset(backend):
         assert exc.value.status == Errors.SW_BAD_STATE
 
 
-@pytest.mark.parametrize("case", ["standard", "raw", "date_only", "token_field", "two_amounts", "all_fields", "maximum", "labels", "epoch", "last_date", "unlimited", "unlimited48", "reject"])
+@pytest.mark.parametrize("case", ["standard", "raw", "binary", "date_only", "token_field", "two_amounts", "all_fields", "maximum", "labels", "epoch", "last_date", "unlimited", "unlimited48", "reject"])
 def test_typed_formats_review(backend, typed_filter_issuer, token_issuer, scenario_navigator, case):
     doc = example()
     meta = make_test_metadata(symbol="TKN", decimals=6)
@@ -52,6 +52,10 @@ def test_typed_formats_review(backend, typed_filter_issuer, token_issuer, scenar
     if case == "raw":
         meta = None
         formats = [make_test_filter(doc, "limit", Format.RAW, "Raw limit")]
+    elif case == "binary":
+        doc["types"][doc["primaryType"]].append({"name": "memo", "type": "string"})
+        doc["message"]["memo"] = "A\0B"
+        formats = records(doc) + [make_test_filter(doc, "memo", Format.RAW, "Order note")]
     elif case == "date_only":
         meta = None
         formats = [make_test_filter(doc, "validUntil", Format.DATETIME, "Valid until")]

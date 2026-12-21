@@ -443,7 +443,8 @@ static bool add_field(typed_data_t *data,
                       const char *path,
                       char *value_text,
                       size_t value_size,
-                      size_t raw_length) {
+                      size_t raw_length,
+                      bool string_hex) {
     if (data->hash_only) return true;
     const typed_filter_t *filter = typed_filter_for_field(data, field);
     if (filter != NULL &&
@@ -456,7 +457,11 @@ static bool add_field(typed_data_t *data,
         return false;
     char detail[64] = "";
     if (field->kind == TYPED_STRING || field->kind == TYPED_BYTES)
-        snprintf(detail, sizeof(detail), ", %u bytes", (unsigned) raw_length);
+        snprintf(detail,
+                 sizeof(detail),
+                 ", %u bytes%s",
+                 (unsigned) raw_length,
+                 string_hex ? ", hex" : "");
     if (filter != NULL) {
         size_t used = strlen(detail);
         int n = snprintf(detail + used, sizeof(detail) - used, "\n%s", filter->label);
@@ -465,13 +470,30 @@ static bool add_field(typed_data_t *data,
     if (!add_header(data, "Field", field, path, true, detail)) return false;
     char title[20];
     const char *leaf = strrchr(path, '.');
-    if (filter != NULL) snprintf(title, sizeof(title), "Value %u", data->value_count);
-    return review_parts(data,
-                        filter != NULL ? title
-                        : leaf != NULL ? leaf + 1
-                                       : path,
-                        value_text,
-                        strlen(value_text));
+    const char *label = leaf != NULL ? leaf + 1 : path;
+    if (string_hex || filter != NULL) {
+        snprintf(title,
+                 sizeof(title),
+                 "%s %u",
+                 string_hex ? "Hex value" : "Value",
+                 data->value_count);
+        label = title;
+    }
+    return review_parts(data, label, value_text, strlen(value_text));
+}
+
+/* Select one rendering for the whole field before copying any untrusted bytes
+ * to a NUL-terminated display string. Hashing always uses the original span. */
+static bool string_requires_hex(const uint8_t *bytes, size_t length) {
+    size_t lines = 0;
+    for (size_t i = 0; i < length; i++) {
+        if (bytes[i] == '\n') {
+            if (++lines > TYPED_DATA_MAX_NEWLINES) return true;
+        } else if (bytes[i] < 0x20 || bytes[i] > 0x7e) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /* Paths of empty strings that the domain may not contain. */
@@ -507,27 +529,23 @@ static bool value_word(typed_data_t *data,
     if (bytes == NULL) return false;
     data->value_offset[field - data->fields] = (uint16_t) (bytes - data->payload);
     char display[2 * TYPED_DATA_MAX_VALUE + 3];
-    if (field->kind == TYPED_STRING) {
-        size_t lines = 0;
-        for (size_t i = 0; i < length; i++) {
-            if (bytes[i] == '\n')
-                lines++;
-            else if (bytes[i] < 0x20 || bytes[i] > 0x7e)
+    bool string_hex = false;
+    if (field->kind == TYPED_STRING || field->kind == TYPED_BYTES) {
+        if (field->kind == TYPED_STRING) {
+            if (length == 0 && strncmp(path, DOMAIN_PREFIX, sizeof(DOMAIN_PREFIX) - 1) == 0)
                 return false;
+            string_hex = string_requires_hex(bytes, length);
+            if (string_hex) data->has_hex_strings = true;
         }
-        if (lines > TYPED_DATA_MAX_NEWLINES ||
-            (length == 0 && strncmp(path, DOMAIN_PREFIX, sizeof(DOMAIN_PREFIX) - 1) == 0))
-            return false;
         hash_bytes(bytes, length, word);
-        if (length == 0)
+        if (field->kind == TYPED_BYTES || string_hex)
+            hex(bytes, length, display);
+        else if (length == 0)
             snprintf(display, sizeof(display), "%s", "<empty string>");
         else {
             memcpy(display, bytes, length);
             display[length] = '\0';
         }
-    } else if (field->kind == TYPED_BYTES) {
-        hash_bytes(bytes, length, word);
-        hex(bytes, length, display);
     } else if (field->kind == TYPED_ADDRESS) {
         memcpy(word, bytes, TYPED_DATA_WORD_LEN);
         if (!format_checksummed_address(bytes, display, sizeof(display))) return false;
@@ -549,7 +567,7 @@ static bool value_word(typed_data_t *data,
         memcpy(word, bytes, TYPED_DATA_WORD_LEN);
         decimal(bytes, negative, display);
     }
-    return add_field(data, field, path, display, sizeof(display), length);
+    return add_field(data, field, path, display, sizeof(display), length, string_hex);
 }
 
 static bool append_path(char path[TYPED_DATA_MAX_PATH], const char *name, bool index) {
