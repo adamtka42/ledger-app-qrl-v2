@@ -1,10 +1,13 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 /** Longest network display name, excluding the terminating NUL. */
 #define NETWORK_NAME_MAX_LEN 16
+
+bool network_name_reserved(const char *name);
 
 /**
  * Look up the display name of a network from the transaction's chain ID.

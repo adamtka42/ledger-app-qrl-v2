@@ -74,6 +74,42 @@ VARIANT_VALUES = QRL
 # Enabling DEBUG flag will enable PRINTF and disable optimizations
 #DEBUG = 1
 
+# Optional network description issuer, independent of transaction signing.
+# See doc/NETWORK_INFO.md for the signed format and test-only build.
+NETWORK_INFO_TEST_PUBLIC_KEY := 046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5
+ifneq ($(NETWORK_INFO_PUBLIC_KEY),)
+ifeq ($(NETWORK_INFO_TEST_KEY),1)
+$(error Select either NETWORK_INFO_PUBLIC_KEY or NETWORK_INFO_TEST_KEY)
+endif
+# Lower-case the value, then strip every hex digit: anything left is not hex.
+network_key := $(subst A,a,$(subst B,b,$(subst C,c,$(subst D,d,$(subst E,e,$(subst F,f,$(NETWORK_INFO_PUBLIC_KEY)))))))
+network_key_rest := $(network_key)
+$(foreach c,0 1 2 3 4 5 6 7 8 9 a b c d e f,$(eval network_key_rest := $$(subst $(c),,$$(network_key_rest))))
+ifneq ($(network_key_rest),)
+$(error NETWORK_INFO_PUBLIC_KEY must contain only hex digits, without a 0x prefix)
+endif
+# Only hex digits remain, so the value is safe to hand to the shell.
+ifneq ($(shell printf '%s' '$(network_key)' | grep -Ecx '04[0-9a-f]{128}'),1)
+$(error NETWORK_INFO_PUBLIC_KEY must be 130 hex characters starting with 04 (uncompressed SEC1 P-256 key))
+endif
+ifeq ($(network_key),$(NETWORK_INFO_TEST_PUBLIC_KEY))
+$(error NETWORK_INFO_PUBLIC_KEY is the public test authority; use DEBUG=1 NETWORK_INFO_TEST_KEY=1 instead)
+endif
+# Python's standard library checks coordinate ranges and the P-256 equation.
+# The hex-only validation above keeps the shell argument safe.
+network_key_bytes := $(shell python3 tools/token_metadata_key.py '$(network_key)')
+ifeq ($(network_key_bytes),)
+$(error NETWORK_INFO_PUBLIC_KEY validation failed; a valid P-256 point and Python 3 are required)
+endif
+DEFINES += NETWORK_INFO_PUBLIC_KEY_BYTES=$(network_key_bytes)
+endif
+ifeq ($(NETWORK_INFO_TEST_KEY),1)
+ifneq ($(DEBUG),1)
+$(error NETWORK_INFO_TEST_KEY=1 requires DEBUG=1; never use it for release builds)
+endif
+DEFINES += NETWORK_INFO_TEST_KEY
+endif
+
 # ML-DSA-87 uses about 19500 bytes of application stack in emulator measurements.
 # Fail linking if static buffers leave less than this budget. Hardware syscall
 # overhead still needs validation on a physical Nano X.

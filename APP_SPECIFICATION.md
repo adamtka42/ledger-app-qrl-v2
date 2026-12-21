@@ -10,6 +10,7 @@ The application covers the following functionalities :
 - Sign a QRL v2.0 transaction given a BIP 32 path and RLP encoded transaction data
 - Retrieve the QRL v2.0 app version
 - Retrieve the QRL v2.0 app name
+- Supply a signed network description for transaction review
 
 The application interface can be accessed over HID or BLE
 
@@ -48,6 +49,17 @@ The address can be verified on the device before being returned.
 | ---                                                              | ---    |
 | Prefix (`Q`)                                                     | 1      |
 | Address                                                          | 64     |
+
+### PROVIDE NETWORK INFO
+
+Send `E0 30 00 00 Lc` followed by one [signed network description](doc/NETWORK_INFO.md)
+before the first SIGN_TX block. Success returns only `9000`. One record remains
+in RAM until it is replaced or the application exits. A failed upload preserves
+the previous record. During transaction reception or signature export, the
+command returns `B007` and leaves the existing session intact.
+Names containing `Mainnet`, `Testnet` or `BetaNet` without an adjacent ASCII
+letter on either side are rejected with `6A9A` regardless of case. Digits count
+as boundaries, so `Mainnet2` is reserved and `Mainnetwork` is allowed.
 
 ### SIGN QRL v2.0 TRANSACTION
 
@@ -177,6 +189,9 @@ The following standard Status Words are returned for all APDUs.
 |   6985   | SW_DENY                     | Rejected by user                                      |
 |   6A86   | SW_WRONG_P1P2               | Either P1 or P2 is incorrect                          |
 |   6A87   | SW_WRONG_DATA_LENGTH        | Lc or minimum APDU length is incorrect                |
+|   6A9A   | SW_NETWORK_INFO_INVALID     | Malformed description or reserved network             |
+|   6A9B   | SW_NETWORK_INFO_UNTRUSTED   | Network description signature verification failed     |
+|   6A9C   | SW_NETWORK_INFO_NO_ISSUER   | No network issuer configured                          |
 |   6D00   | SW_INS_NOT_SUPPORTED        | No command exists with INS                            |
 |   6E00   | SW_CLA_NOT_SUPPORTED        | Bad CLA used for this application                     |
 |   B000   | SW_WRONG_RESPONSE_LENGTH    | Wrong response length (buffer size problem)           |

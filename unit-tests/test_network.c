@@ -63,8 +63,26 @@ static void test_every_listed_network_is_well_formed(void **state) {
     }
 }
 
+static void test_reserved_words(void **state) {
+    (void) state;
+    const char *reserved[] = {"Mainnet 2",
+                              "Mainnet2",
+                              "QRL Mainnet",
+                              "mainnet-2",
+                              "QRL_TESTNET",
+                              "A2beTAnet9",
+                              "Dev TeStNeT 2",
+                              "XTestnet Testnet"};
+    const char *allowed[] = {"Testnets", "Mainnetwork", "Devnet", "XMainnet", "AlphaBetaNet"};
+    for (size_t i = 0; i < sizeof(reserved) / sizeof(*reserved); i++)
+        assert_true(network_name_reserved(reserved[i]));
+    for (size_t i = 0; i < sizeof(allowed) / sizeof(*allowed); i++)
+        assert_false(network_name_reserved(allowed[i]));
+}
+
 int main(void) {
     const struct CMUnitTest tests[] = {
+        cmocka_unit_test(test_reserved_words),
         cmocka_unit_test(test_listed_networks),
         cmocka_unit_test(test_unlisted_networks),
         cmocka_unit_test(test_leading_zeros_do_not_change_the_value),

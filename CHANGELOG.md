@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Transactions on a network listed in `src/network.c` are reviewed as `Network: <name> (<chain ID>)` instead of a bare `Chain ID`. Unlisted chain IDs are displayed as before
+- Wallets can supply a [signed network name and currency symbol](doc/NETWORK_INFO.md) for an additional chain ID with `PROVIDE_NETWORK_INFO` (`0x30`).
+- Transactions on a network listed in `src/network.c` are reviewed as `Network: <name> (<chain ID>)` instead of a bare `Chain ID`. Unlisted chain IDs without a matching signed description are displayed as before
 
 ### Changed
 

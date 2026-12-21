@@ -37,19 +37,20 @@
 #include "menu.h"
 #include "address.h"
 #include "network.h"
+#include "network_info.h"
 
 static char g_from_address[1 + ADDRESS_SIZE * 2 + 1];
-static char g_amount[TX_FORMAT_MAX_AMOUNT_LEN + 5];
+static char g_amount[TX_FORMAT_MAX_AMOUNT_LEN + NETWORK_SYMBOL_MAX_LEN + 1];
 static char g_to_address[1 + ADDRESS_SIZE * 2 + 1];
-static char g_max_fees[TX_FORMAT_MAX_AMOUNT_LEN + 5];
+static char g_max_fees[TX_FORMAT_MAX_AMOUNT_LEN + NETWORK_SYMBOL_MAX_LEN + 1];
 // Either the bare decimal chain ID or "<network name> (<chain ID>)".
 static char g_chain_label[TX_FORMAT_MAX_DECIMAL_DIGITS + 1];
-// The longest network label: the longest name and UINT64_MAX in parentheses.
-_Static_assert(sizeof(g_chain_label) >= NETWORK_NAME_MAX_LEN + sizeof(" (18446744073709551615)"),
+// A uint256 chain ID has up to 78 decimal digits.
+_Static_assert(sizeof(g_chain_label) >= NETWORK_NAME_MAX_LEN + 78 + sizeof(" ()"),
                "network label does not fit");
 static char g_nonce[21];
 static char g_gas_limit[21];
-static char g_gas_tip_cap[TX_FORMAT_MAX_AMOUNT_LEN + 5];
+static char g_gas_tip_cap[TX_FORMAT_MAX_AMOUNT_LEN + NETWORK_SYMBOL_MAX_LEN + 1];
 static char g_tx_hash[65];
 
 static nbgl_contentTagValue_t pairs[9];
@@ -164,13 +165,16 @@ int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx) {
         return abort_display(SW_DISPLAY_ADDRESS_FAIL);
     }
 
+    const network_info_t *info = network_info_lookup(tx->chain_id, tx->chain_id_len);
+    const char *symbol = info ? info->symbol : "QRL";
+
     // Format amount
     char amount[TX_FORMAT_MAX_AMOUNT_LEN] = {0};
     if (!format_qrl_amount(tx->value, tx->value_len, amount, sizeof(amount)))
         return abort_display(SW_DISPLAY_AMOUNT_FAIL);
     PRINTF("amount %s\n", amount);
     memset(g_amount, 0, sizeof(g_amount));
-    snprintf(g_amount, sizeof(g_amount), "QRL %s", amount);
+    snprintf(g_amount, sizeof(g_amount), "%s %s", symbol, amount);
 
     // An empty recipient creates a contract; it is not the zero address.
     memset(g_to_address, 0, sizeof(g_to_address));
@@ -194,7 +198,7 @@ int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx) {
         return abort_display(SW_DISPLAY_AMOUNT_FAIL);
     PRINTF("max fees %s\n", max_fees);
     memset(g_max_fees, 0, sizeof(g_max_fees));
-    snprintf(g_max_fees, sizeof(g_max_fees), "QRL %s", max_fees);
+    snprintf(g_max_fees, sizeof(g_max_fees), "%s %s", symbol, max_fees);
 
     // Setup data to display
     if (!uint8_array_to_decimal(tx->chain_id,
@@ -204,10 +208,14 @@ int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx) {
         !uint8_array_to_decimal(tx->gas, tx->gas_len, g_gas_limit, sizeof(g_gas_limit)) ||
         !format_qrl_amount(tx->gas_tip_cap, tx->gas_tip_cap_len, amount, sizeof(amount)))
         return abort_display(SW_DISPLAY_AMOUNT_FAIL);
-    snprintf(g_gas_tip_cap, sizeof(g_gas_tip_cap), "QRL %s", amount);
+    snprintf(g_gas_tip_cap, sizeof(g_gas_tip_cap), "%s %s", symbol, amount);
 
     // A listed network is shown by name, keeping the number it was matched on.
-    const char *network = network_name(tx->chain_id, tx->chain_id_len);
+    const char *network = info ? info->name : network_name(tx->chain_id, tx->chain_id_len);
+    const char *network_label = network ? "Network" : "Chain ID";
+#ifdef NETWORK_INFO_TEST_KEY
+    if (info) network_label = "TEST network";
+#endif
     if (network != NULL && !prepend_network_name(g_chain_label, sizeof(g_chain_label), network))
         return abort_display(SW_DISPLAY_AMOUNT_FAIL);
 
@@ -224,7 +232,7 @@ int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx) {
     } else {
         ADD_PAIR("To", g_to_address);
     }
-    ADD_PAIR(network != NULL ? "Network" : "Chain ID", g_chain_label);
+    ADD_PAIR(network_label, g_chain_label);
     ADD_PAIR("Gas limit", g_gas_limit);
     ADD_PAIR("Priority fee / gas", g_gas_tip_cap);
     ADD_PAIR("Max fees", g_max_fees);

@@ -60,7 +60,7 @@ jobs:
 
   regenerate_snapshots:
     name: Regenerate snapshots and open a PR
-    needs: build_application
+    needs: build_network_test_application
     if: github.event_name == 'workflow_dispatch' && inputs.golden_run == 'Open a PR'
     uses: LedgerHQ/ledger-app-workflows/.github/workflows/reusable_ragger_tests.yml@v1
     permissions:
@@ -68,5 +68,32 @@ jobs:
       actions: write
       pull-requests: write
     with:
-      download_app_binaries_artifact: "compiled_app_binaries"
+      download_app_binaries_artifact: "compiled_network_test_app_binaries"
+      test_options: "--network-info-test-key"
       regenerate_snapshots: true
+
+  build_network_test_application:
+    name: Build application with the network info test key
+    uses: LedgerHQ/ledger-app-workflows/.github/workflows/reusable_build.yml@v1
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: write
+      packages: read
+    with:
+      flags: "DEBUG=1 NETWORK_INFO_TEST_KEY=1"
+      upload_app_binaries_artifact: "compiled_network_test_app_binaries"
+
+  network_ragger_tests:
+    name: Run ragger tests with required network info verification
+    needs: build_network_test_application
+    if: github.event_name != 'workflow_dispatch' || inputs.golden_run != 'Open a PR'
+    uses: LedgerHQ/ledger-app-workflows/.github/workflows/reusable_ragger_tests.yml@v1
+    permissions:
+      contents: write
+      actions: write
+      pull-requests: write
+    with:
+      download_app_binaries_artifact: "compiled_network_test_app_binaries"
+      test_options: "--network-info-test-key"
+      regenerate_snapshots: false

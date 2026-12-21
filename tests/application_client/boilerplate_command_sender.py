@@ -29,6 +29,7 @@ class InsType(IntEnum):
     GET_APP_NAME   = 0x04
     GET_PUBLIC_KEY = 0x05
     SIGN_TX        = 0x06
+    PROVIDE_NETWORK_INFO = 0x30
 
 class Errors(IntEnum):
     SW_DENY                    = 0x6985
@@ -44,6 +45,9 @@ class Errors(IntEnum):
     SW_TX_HASH_FAIL            = 0xB006
     SW_BAD_STATE               = 0xB007
     SW_SIGNATURE_FAIL          = 0xB008
+    SW_NETWORK_INFO_INVALID    = 0x6A9A
+    SW_NETWORK_INFO_UNTRUSTED  = 0x6A9B
+    SW_NETWORK_INFO_NO_ISSUER  = 0x6A9C
 
 
 def split_message(message: bytes, max_size: int) -> List[bytes]:
@@ -77,6 +81,11 @@ class BoilerplateCommandSender:
                                      p1=P1.P1_START,
                                      p2=P2.P2_LAST,
                                      data=b"")
+
+
+    def provide_network_info(self, descriptor: bytes) -> RAPDU:
+        return self.backend.exchange(cla=CLA, ins=InsType.PROVIDE_NETWORK_INFO,
+                                     p1=0, p2=0, data=descriptor)
 
 
     def get_public_key(self, path: str) -> RAPDU:

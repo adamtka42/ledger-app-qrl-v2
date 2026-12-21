@@ -16,6 +16,7 @@ keys derived on-device. Supports Nano S+, Nano X, Stax, and Flex.
 - [`APP_SPECIFICATION.md`](APP_SPECIFICATION.md): APDU interface
 - [`doc/TRANSACTION.md`](doc/TRANSACTION.md): transaction preimage and
   signing format
+- [Signed network descriptions](doc/NETWORK_INFO.md) for additional compatible networks
 
 ## Build
 

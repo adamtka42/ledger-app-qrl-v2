@@ -31,6 +31,7 @@
 #include "get_app_name.h"
 #include "get_public_key.h"
 #include "sign_tx.h"
+#include "network_info.h"
 
 int apdu_dispatcher(const command_t *cmd) {
     LEDGER_ASSERT(cmd != NULL, "NULL cmd");
@@ -75,6 +76,14 @@ int apdu_dispatcher(const command_t *cmd) {
             buf.offset = 0;
 
             return handler_get_public_key(&buf, (bool) cmd->p1);
+        case PROVIDE_NETWORK_INFO:
+            if (cmd->p1 != 0 || cmd->p2 != 0) return io_send_sw(SW_WRONG_P1P2);
+            // After the final signature chunk STATE_APPROVED persists, but export is closed.
+            if (G_context.state == STATE_RECEIVING || G_context.state == STATE_PARSED ||
+                N_storage.is_sending_signature) {
+                return io_send_sw(SW_BAD_STATE);
+            }
+            return io_send_sw(network_info_install(cmd->data, cmd->lc));
         case SIGN_TX:
             // The handler checks P1, P2 and the data itself and ends the session on errors.
             buf.ptr = cmd->data;

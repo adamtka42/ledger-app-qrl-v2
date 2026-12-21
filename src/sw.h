@@ -56,3 +56,15 @@
  * Status word for signature fail.
  */
 #define SW_SIGNATURE_FAIL 0xB008
+/**
+ * Malformed network description or reserved network identity.
+ */
+#define SW_NETWORK_INFO_INVALID 0x6A9A
+/**
+ * Network description signature verification failed.
+ */
+#define SW_NETWORK_INFO_UNTRUSTED 0x6A9B
+/**
+ * No trusted network description issuer configured in this build.
+ */
+#define SW_NETWORK_INFO_NO_ISSUER 0x6A9C

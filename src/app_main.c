@@ -28,6 +28,7 @@
 #include "sw.h"
 #include "menu.h"
 #include "dispatcher.h"
+#include "network_info.h"
 #include "address.h"
 #include "sign.h"
 
@@ -48,6 +49,7 @@ void app_main() {
 
     // Revoke the old request and any export flag left by a reset or power loss.
     reset_request_context();
+    network_info_clear();
 
     ui_menu_main();
 

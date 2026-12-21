@@ -69,9 +69,23 @@ add_test(test_tx_stream test_tx_stream)
 # network names come from the compiled-in table in src/network.c;
 # test_network compiles that file itself to reach the static table
 add_executable(test_network test_network.c)
-add_library(network ../src/network.c)
+add_library(network ../src/network.c ../src/network_info.c)
 target_link_libraries(test_network PUBLIC cmocka gcov)
 add_test(test_network test_network)
+
+add_executable(test_network_info test_network_info.c ../src/network.c ../src/network_info.c)
+target_compile_definitions(test_network_info PRIVATE NETWORK_INFO_TEST_KEY)
+target_link_libraries(test_network_info PRIVATE cmocka gcov)
+add_test(test_network_info test_network_info)
+
+add_executable(test_signed_metadata test_signed_metadata.c ../src/signed_metadata.c)
+target_include_directories(test_signed_metadata BEFORE PRIVATE mocks/metadata)
+target_link_libraries(test_signed_metadata PRIVATE cmocka gcov)
+add_test(test_signed_metadata test_signed_metadata)
+
+find_program(NETWORK_TEST_PYTHON python3 REQUIRED)
+add_test(NAME test_network_key
+         COMMAND ${NETWORK_TEST_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_network_key.py)
 
 add_executable(test_validate_transaction
     test_validate_transaction.c

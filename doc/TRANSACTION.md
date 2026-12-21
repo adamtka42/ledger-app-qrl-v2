@@ -47,11 +47,11 @@ address and is displayed under `To`. Non-empty `data` (including contract
 initialization bytecode) or a non-empty access list still requires blind signing
 to be enabled and the corresponding warning to be acknowledged.
 
-A `chain_id` listed in the table in `src/network.c` is reviewed as
-`Network: <name> (<chain ID>)`, for example `Network: Mainnet (1)`; any other
-value is reviewed as a bare `Chain ID`. The names are compiled into the app and
-cannot be supplied by the host. To add or rename a network, edit that table and
-rebuild.
+The review always includes the full decimal chain ID. Built-in networks appear
+as `Network: Mainnet (1)`, `Network: Testnet (1337)` or `Network: BetaNet (32382)`.
+A [signed description](NETWORK_INFO.md) can supply a name and a native currency
+symbol for another chain ID. Without a match, the review shows the bare
+`Chain ID` and uses the default `QRL` symbol.
 
 The full on-chain transaction appends `signature` (4,627 bytes) and
 `public_key` (2,592 bytes) after `extra_params`; the device never receives or
