@@ -89,3 +89,10 @@ docker run --rm --privileged -e FUZZING_LANGUAGE=c -v "$(realpath .)/fuzzing/out
 ```console
 docker run --rm --privileged -e FUZZING_ENGINE=libfuzzer -e RUN_FUZZER_MODE=interactive -v "$(realpath .)/fuzzing/corpus:/tmp/fuzz_corpus" -v "$(realpath .)/fuzzing/out:/out" -ti gcr.io/oss-fuzz-base/base-runner run_fuzzer fuzz_tx_parser
 ```
+
+`fuzz_trusted_contact` covers contact bodies independently of the SDK: accepted
+inputs must round-trip canonically, never acquire trust just by parsing, and
+match only the full authenticated address/network. ClusterFuzzLite includes a
+seed corpus with ordinary and maximum-length contacts. This target does not
+simulate HMAC authentication or user approval; those have separate unit and
+Speculos tests.

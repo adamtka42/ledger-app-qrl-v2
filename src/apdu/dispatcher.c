@@ -32,6 +32,7 @@
 #include "get_public_key.h"
 #include "sign_tx.h"
 #include "provide_token_metadata.h"
+#include "contact_commands.h"
 
 int apdu_dispatcher(const command_t *cmd) {
     LEDGER_ASSERT(cmd != NULL, "NULL cmd");
@@ -76,6 +77,10 @@ int apdu_dispatcher(const command_t *cmd) {
             buf.offset = 0;
 
             return handler_get_public_key(&buf, (bool) cmd->p1);
+        case REGISTER_CONTACT:
+            return handler_register_contact(cmd->data, cmd->lc, cmd->p1, cmd->p2);
+        case PROVIDE_CONTACT:
+            return handler_provide_contact(cmd->data, cmd->lc, cmd->p1, cmd->p2);
         case PROVIDE_TOKEN_METADATA:
             return handler_provide_token_metadata(cmd->data, cmd->lc, cmd->p1, cmd->p2);
         case SIGN_TX:

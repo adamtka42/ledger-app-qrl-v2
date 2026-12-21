@@ -5,7 +5,7 @@ from dilithium_py.ml_dsa import ML_DSA_87
 from ledgered.devices import Device
 from ragger.backend.interface import BackendInterface
 from ragger.error import ExceptionRAPDU
-from ragger.navigator import Navigator, NavIns, NavInsID
+from ragger.navigator import Navigator
 from ragger.navigator.navigation_scenario import NavigateWithScenario
 from ragger.bip import pack_derivation_path
 
@@ -13,6 +13,7 @@ from application_client.boilerplate_command_sender import (
     BoilerplateCommandSender, CLA, InsType, Errors, MAX_APDU_LEN,
 )
 
+from application_client.token_calls import enable_blind_signing
 from application_client.transaction_helpers import (
     SIGNING_CONTEXT, PK_LEN, SIG_LEN, get_public_key_chunks, get_signature_chunks,
 )
@@ -132,27 +133,6 @@ def build_preimage(data: bytes, access_list: bytes = b"\xc0", to: bytes = _TO) -
     return build_transaction_preimage(chain_id=1, nonce=3, gas_tip_cap=2_000_000_000,
                                       gas_fee_cap=50_000_000_000, gas=25_000, to=to,
                                       value=100_000_000_000_000_000, data=data, access_list=access_list)
-
-
-def enable_blind_signing(device: Device, navigator: Navigator) -> None:
-    """Enable the setting through the same UI a user must navigate."""
-    if device.is_nano:
-        for text in ("App settings", "Blind signing", "Back"):
-            navigator.navigate_until_text(
-                NavInsID.RIGHT_CLICK,
-                [NavInsID.BOTH_CLICK],
-                text=text,
-                screen_change_before_first_instruction=False,
-            )
-    else:
-        navigator.navigate(
-            [
-                NavInsID.USE_CASE_HOME_SETTINGS,
-                NavIns(NavInsID.TOUCH, (200, 113)),  # First setting: Blind signing.
-                NavInsID.USE_CASE_SETTINGS_MULTI_PAGE_EXIT,
-            ],
-            screen_change_before_first_instruction=False,
-        )
 
 
 @pytest.mark.parametrize("recipient,data", [

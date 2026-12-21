@@ -2,5 +2,6 @@ pytest==9.2.0
 ragger[speculos,ledgerwallet]==1.47.4
 pycryptodome==3.23.0
 dilithium-py==1.5.1
+bip-utils==2.12.3
 # PyQt6 6.12.0 ships invalid QtGui type stubs that break the CI mypy check.
 PyQt6!=6.12.0

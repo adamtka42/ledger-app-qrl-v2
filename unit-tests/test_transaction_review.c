@@ -90,7 +90,8 @@ void nbgl_useCaseReview(int type,
     (void) finish;
     assert_int_equal(type, TYPE_TRANSACTION);
     const bool transfer_from = G_context.tx_info.token_call.kind == TOKEN_CALL_TRANSFER_FROM;
-    assert_int_equal(pairs->nbPairs, transfer_from ? 11 : 9);
+    const bool contact = G_context.tx_info.contact.verified;
+    assert_int_equal(pairs->nbPairs, (transfer_from ? 11 : 9) + (contact ? 1 : 0));
     assert_non_null(pairs->pairs);
     if (transfer_from) {
         char expected[1 + ADDRESS_SIZE * 2 + 1];
@@ -110,12 +111,19 @@ void nbgl_useCaseReview(int type,
                                                expected,
                                                sizeof(expected)));
         assert_string_equal(rows[3].value, expected);
-        assert_string_equal(rows[4].item, "Token contract");
+        assert_string_equal(rows[4 + (contact ? 1 : 0)].item, "Token contract");
         assert_true(
             format_checksummed_address(G_context.tx_info.tx_data.to, expected, sizeof(expected)));
-        assert_string_equal(rows[4].value, expected);
-        assert_string_equal(rows[9].item, "Nonce");
-        assert_string_equal(rows[10].item, "Transaction hash");
+        assert_string_equal(rows[4 + (contact ? 1 : 0)].value, expected);
+        assert_string_equal(rows[9 + (contact ? 1 : 0)].item, "Nonce");
+        assert_string_equal(rows[10 + (contact ? 1 : 0)].item, "Transaction hash");
+    }
+    if (contact) {
+        const size_t index = transfer_from ? 4 : 3;
+        assert_string_equal(pairs->pairs[index].item, "To contact");
+        assert_string_equal(pairs->pairs[index].value, "Alice");
+        // The full address is still a separate mandatory row immediately before its name.
+        assert_int_equal(strlen(pairs->pairs[index - 1].value), 129);
     }
     spinner = false;
     review_callback = choice;
@@ -378,6 +386,60 @@ static void test_transfer_from_review(void **state) {
     assert_int_equal(review_calls, 0);
 }
 
+static void test_contact_review_and_mismatch(void **unused) {
+    (void) unused;
+    for (unsigned kind = 0; kind < 2; kind++) {
+        for (unsigned bad = 0; bad < 3; bad++) {
+            start_session(NO_FAULT, 0);
+            zond_tx_t *tx = &G_context.tx_info.tx_data;
+            token_call_t *call = &G_context.tx_info.token_call;
+            if (kind) {
+                call->kind = TOKEN_CALL_TRANSFER_FROM;
+                memset(call->source, 0x33, ADDRESS_SIZE);
+                memset(call->target, 0x44, ADDRESS_SIZE);
+                call->amount[29] = 0x98;
+                call->amount[30] = 0x96;
+                call->amount[31] = 0x80;
+                memcpy(G_context.tx_info.token_metadata.symbol, "TKN", 4);
+                G_context.tx_info.token_metadata.decimals = 6;
+            }
+            trusted_contact_t *c = &G_context.tx_info.contact;
+            c->verified = true;
+            c->chain_id[31] = 1;
+            memcpy(c->address, kind ? call->target : tx->to, ADDRESS_SIZE);
+            strcpy(c->name, "Alice");
+            if (bad == 1) c->address[63] ^= 1;
+            if (bad == 2) c->chain_id[0] = 1;
+            ui_display_transaction_bs_choice(false, tx);
+            if (bad) {
+                assert_discarded(SW_CONTACT_MISMATCH);
+                assert_int_equal(menu_calls, 1);
+                assert_int_equal(review_calls, 0);
+            } else {
+                assert_int_equal(review_calls, 1);
+                assert_int_equal(menu_calls, 0);
+            }
+        }
+    }
+}
+
+static void test_contact_rejects_unintegrated_clear_profile(void **unused) {
+    (void) unused;
+    start_session(NO_FAULT, 0);
+    zond_tx_t *tx = &G_context.tx_info.tx_data;
+    tx->has_data = true;
+    trusted_contact_t *contact = &G_context.tx_info.contact;
+    contact->verified = true;
+    contact->chain_id[31] = 1;
+    memcpy(contact->address, tx->to, ADDRESS_SIZE);
+    strcpy(contact->name, "Alice");
+    // Simulate another decoded profile with no explicit contact destination.
+    ui_display_transaction_bs_choice(false, tx);
+    assert_discarded(SW_CONTACT_MISMATCH);
+    assert_int_equal(review_calls, 0);
+    assert_int_equal(menu_calls, 1);
+}
+
 int main(void) {
     const struct CMUnitTest tests[] = {
         cmocka_unit_test(test_preparation_failure_returns_home),
@@ -385,6 +447,8 @@ int main(void) {
         cmocka_unit_test(test_review_status_matches_signature_result),
         cmocka_unit_test(test_rejection_status),
         cmocka_unit_test(test_transfer_from_review),
+        cmocka_unit_test(test_contact_review_and_mismatch),
+        cmocka_unit_test(test_contact_rejects_unintegrated_clear_profile),
     };
     return cmocka_run_group_tests(tests, NULL, NULL);
 }

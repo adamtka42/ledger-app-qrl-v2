@@ -59,3 +59,8 @@ target_compile_options(fuzz_tx_format PRIVATE ${FUZZ_COMPILE_FLAGS})
 target_compile_options(fuzz_tx_format PRIVATE -fno-sanitize-recover=undefined)
 target_link_options(fuzz_tx_format PRIVATE ${FUZZ_LINK_FLAGS})
 target_link_libraries(fuzz_tx_format PUBLIC txformat)
+
+add_executable(fuzz_trusted_contact fuzz_trusted_contact.c ../src/trusted_contact.c)
+target_include_directories(fuzz_trusted_contact PRIVATE ../src)
+target_compile_options(fuzz_trusted_contact PRIVATE ${FUZZ_COMPILE_FLAGS} -fno-sanitize-recover=undefined)
+target_link_options(fuzz_trusted_contact PRIVATE ${FUZZ_LINK_FLAGS})

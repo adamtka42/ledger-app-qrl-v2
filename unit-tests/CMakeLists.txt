@@ -126,3 +126,20 @@ add_test(test_crypto_cleanup test_crypto_cleanup)
 
 # Approval review uses token-call classification helpers.
 target_link_libraries(test_transaction_review PRIVATE token_call)
+
+add_library(trusted_contact ../src/trusted_contact.c)
+add_executable(test_trusted_contact test_trusted_contact.c)
+target_link_libraries(test_trusted_contact PRIVATE trusted_contact cmocka gcov)
+add_test(test_trusted_contact test_trusted_contact)
+target_link_libraries(test_transaction_review PRIVATE trusted_contact)
+
+add_executable(test_contact_session test_contact_session.c ../src/ui/nbgl_display_contact.c ../src/contact_auth.c
+    ../src/handler/contact_commands.c ../src/helper/request_context.c)
+target_include_directories(test_contact_session BEFORE PRIVATE mocks ../src/helper ../src/handler)
+target_compile_definitions(test_contact_session PRIVATE TARGET_FLEX SCREEN_SIZE_WALLET)
+target_link_libraries(test_contact_session PRIVATE trusted_contact tx_format address_format hashes cmocka gcov)
+set_property(TARGET test_contact_session APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--wrap=explicit_bzero,--wrap=format_checksummed_address,--wrap=uint8_array_to_decimal")
+add_test(test_contact_session test_contact_session)
+
+add_test(NAME test_contact_client
+         COMMAND ${TOKEN_METADATA_TEST_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_contact_client.py)
