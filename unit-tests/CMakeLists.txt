@@ -108,10 +108,10 @@ target_compile_definitions(test_personal_message_review_nano PRIVATE TARGET_NANO
 target_link_libraries(test_personal_message_review_nano PRIVATE personal_message address_format hashes cmocka gcov)
 add_test(test_personal_message_review_nano test_personal_message_review_nano)
 
-add_library(typed_data ../src/typed_data.c ../src/permit.c)
+add_library(typed_data ../src/typed_data.c ../src/permit.c ../src/typed_data_filters.c ../src/ui/datetime_format.c)
 target_link_libraries(typed_data PUBLIC tx_format address_format)
 # Permit row labels differ between Nano and touch screens.
-add_library(typed_data_touch ../src/typed_data.c ../src/permit.c)
+add_library(typed_data_touch ../src/typed_data.c ../src/permit.c ../src/typed_data_filters.c ../src/ui/datetime_format.c)
 target_compile_definitions(typed_data_touch PRIVATE SCREEN_SIZE_WALLET)
 target_link_libraries(typed_data_touch PUBLIC tx_format address_format)
 add_executable(test_typed_data test_typed_data.c)
@@ -195,3 +195,28 @@ target_sources(test_validate_transaction PRIVATE mocks/typed_data_storage.c)
 target_sources(test_transaction_review PRIVATE mocks/typed_data_storage.c)
 # Approval review uses token-call classification helpers.
 target_link_libraries(test_transaction_review PRIVATE token_call)
+
+add_executable(test_signed_metadata test_signed_metadata.c ../src/signed_metadata.c)
+target_include_directories(test_signed_metadata BEFORE PRIVATE mocks/metadata)
+target_link_libraries(test_signed_metadata PRIVATE cmocka gcov)
+add_test(test_signed_metadata test_signed_metadata)
+
+add_executable(test_typed_filters test_typed_filters.c)
+target_compile_definitions(test_typed_filters PRIVATE TYPED_FILTER_VECTOR_FILE="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/typed_filters.txt")
+target_link_libraries(test_typed_filters PRIVATE typed_data address_format hashes cmocka gcov)
+add_test(test_typed_filters test_typed_filters)
+
+foreach(issuer test none)
+    set(target test_typed_filter_session_${issuer})
+    add_executable(${target} test_typed_filter_session.c ../src/handler/provide_typed_filter.c
+        ../src/signed_metadata.c ../src/typed_data_storage.c)
+    target_include_directories(${target} BEFORE PRIVATE mocks/metadata mocks ../src/helper)
+    target_compile_definitions(${target} PRIVATE TYPED_FILTER_VECTOR_FILE="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/typed_filters.txt")
+    if(issuer STREQUAL "test")
+        target_compile_definitions(${target} PRIVATE TYPED_FILTER_TEST_KEY)
+    endif()
+    target_link_libraries(${target} PRIVATE typed_data address_format hashes cmocka gcov)
+    add_test(${target} ${target})
+endforeach()
+add_test(NAME test_typed_filter_key
+    COMMAND ${TOKEN_METADATA_TEST_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_typed_filter_key.py)

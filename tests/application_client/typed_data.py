@@ -178,8 +178,8 @@ def _encode_value(type_name, value, types, depth):
     return word
 
 
-def encode_typed_data(document):
-    """Encode schema + ordered values, without supplying any precomputed hashes."""
+def encode_schema(document):
+    """Canonical schema prefix, including all definitions and the primary type index."""
     if set(document) != {"types", "primaryType", "domain", "message"}:
         raise ValueError("Expected types, primaryType, domain and message")
     types = document["types"]
@@ -217,6 +217,20 @@ def encode_typed_data(document):
             encoded += bytes([len(raw)]) + raw
         encode_type(name, types)
 
+    return encoded
+
+
+def typed_data_binding_hashes(document):
+    """Bindings for authenticated display formats; values are still hashed by the device."""
+    return (keccak256(encode_schema(document)),
+            _struct_hash(DOMAIN_TYPE, document["domain"], document["types"]))
+
+
+def encode_typed_data(document):
+    """Encode schema + ordered values, without supplying any precomputed hashes."""
+    encoded = encode_schema(document)
+    types = document["types"]
+    primary = document["primaryType"]
     encoded += _encode_value(DOMAIN_TYPE, document["domain"], types, 0)
     encoded += _encode_value(primary, document["message"], types, 0)
     if len(encoded) > MAX_PAYLOAD:

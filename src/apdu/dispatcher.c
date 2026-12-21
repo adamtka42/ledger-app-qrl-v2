@@ -34,6 +34,7 @@
 #include "sign_personal_message.h"
 #include "sign_typed_data.h"
 #include "provide_token_metadata.h"
+#include "provide_typed_filter.h"
 
 int apdu_dispatcher(const command_t *cmd) {
     LEDGER_ASSERT(cmd != NULL, "NULL cmd");
@@ -78,6 +79,8 @@ int apdu_dispatcher(const command_t *cmd) {
             buf.offset = 0;
 
             return handler_get_public_key(&buf, (bool) cmd->p1);
+        case PROVIDE_TYPED_FILTER:
+            return handler_provide_typed_filter(cmd->data, cmd->lc, cmd->p1, cmd->p2);
         case SIGN_TYPED_DATA:
             buf.ptr = cmd->data;
             buf.size = cmd->lc;

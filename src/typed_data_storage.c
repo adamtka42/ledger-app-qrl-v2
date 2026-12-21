@@ -11,6 +11,7 @@ typedef struct {
     uint8_t payload[TYPED_DATA_MAX_PAYLOAD];
     char review[TYPED_DATA_REVIEW_BYTES];
     uint8_t ui[TYPED_DATA_UI_BYTES];
+    typed_filter_set_t filters;
 } typed_storage_t;
 
 #ifdef TEST
@@ -39,6 +40,7 @@ void typed_data_storage_clear(void) {
     zero_nvm(N_typed.payload, sizeof(N_typed.payload));
     zero_nvm(N_typed.review, sizeof(N_typed.review));
     zero_nvm(N_typed.ui, sizeof(N_typed.ui));
+    zero_nvm(&N_typed.filters, sizeof(N_typed.filters));
     /* Clear the marker last: a power loss during erasure retries on app startup. */
     zero_nvm(N_typed.active, sizeof(N_typed.active));
 }
@@ -93,12 +95,18 @@ __attribute__((noinline)) bool typed_data_session_finish(typed_data_session_t *s
         !typed_data_feed(&parsed, (const uint8_t *) N_typed.payload, session->received_len))
         goto cleanup;
     zero_nvm(N_typed.payload, sizeof(N_typed.payload));
-    if (!typed_data_finish(&parsed, page_length) ||
+    const typed_filter_set_t *filters = typed_data_filters();
+    if (filters == NULL || session->filter_count != filters->count) goto cleanup;
+    bool formatted =
+        session->filter_count != 0
+            ? typed_data_finish_filtered(&parsed, page_length, filters, &session->token_metadata)
+            : typed_data_finish(&parsed, page_length);
+    if (!formatted ||
         !typed_data_name(&parsed,
                          parsed.types[parsed.primary_type].name,
                          session->primary_type,
                          sizeof(session->primary_type)) ||
-        !permit_prepare(&parsed, &session->token_metadata))
+        (session->filter_count == 0 && !permit_prepare(&parsed, &session->token_metadata)))
         goto cleanup;
     nvm_write((void *) N_typed.review, parsed.review, parsed.review_used);
     memcpy(session->digest, parsed.digest, sizeof(session->digest));
@@ -109,9 +117,26 @@ __attribute__((noinline)) bool typed_data_session_finish(typed_data_session_t *s
     session->permit_kind = parsed.permit_kind;
     session->permit_owner_pairs = parsed.permit_owner_pairs;
     session->permit_owner = parsed.permit_owner;
+    session->filtered = session->filter_count != 0;
     session->finished = true;
     result = true;
 cleanup:
     explicit_bzero(&parsed, sizeof(parsed));
     return result;
+}
+
+const typed_filter_set_t *typed_data_filters(void) {
+    return N_typed.active[0] == 1 ? (const typed_filter_set_t *) &N_typed.filters : NULL;
+}
+
+bool typed_data_store_filter(typed_data_session_t *session, const typed_filter_record_t *record) {
+    const typed_filter_set_t *current = typed_data_filters();
+    if (session == NULL || session->finished || session->received_len != 0 || current == NULL ||
+        current->count != session->filter_count)
+        return false;
+    typed_filter_set_t next = *current;
+    if (!typed_filter_add(&next, record)) return false;
+    nvm_write((void *) &N_typed.filters, &next, sizeof(next));
+    session->filter_count = next.count;
+    return true;
 }

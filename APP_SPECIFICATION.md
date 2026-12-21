@@ -563,3 +563,16 @@ The following standard Status Words are returned for all APDUs.
 |   B007   | SW_BAD_STATE                | Security issue with bad state                         |
 |   B008   | SW_SIGNATURE_FAIL           | Transaction or personal-message signing failed        |
 |   9000   | OK                          | Success                                               |
+
+## Authenticated typed-data formatting
+
+`PROVIDE_TYPED_FILTER` (`CLA E0`, `INS 13`, `P1=P2=00`) accepts at most four
+individually signed field-format records before any typed-message payload byte.
+The profile supports signed labels, authenticated token amounts and UTC dates
+while retaining every domain/message field in mandatory review. The schema and
+complete domain are hashed on-device and bound to the records. Failed supplied
+formats abort; when no records are supplied, the existing generic/Permit flow remains.
+A `DATETIME` field shows `Unlimited` for the exact maximum of its declared
+unsigned type. Any other timestamp after 9999-12-31 23:59:59 UTC returns `6A99`.
+See [TYPED_DATA_FILTERS.md](doc/TYPED_DATA_FILTERS.md) for wire format, authentication,
+limits, error codes, build configuration and planned follow-up features.

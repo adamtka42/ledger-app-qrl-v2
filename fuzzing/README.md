@@ -112,3 +112,10 @@ docker run --rm --privileged -e FUZZING_LANGUAGE=c -v "$(realpath .)/fuzzing/out
 ```console
 docker run --rm --privileged -e FUZZING_ENGINE=libfuzzer -e RUN_FUZZER_MODE=interactive -v "$(realpath .)/fuzzing/corpus:/tmp/fuzz_corpus" -v "$(realpath .)/fuzzing/out:/out" -ti gcr.io/oss-fuzz-base/base-runner run_fuzzer fuzz_tx_parser
 ```
+
+`fuzz_typed_filters` accepts `record_count:u8 | (length:u8 | signed_record)* | payload`.
+It simulates record trust after parsing (SDK signatures are covered by device tests),
+then checks schema/domain/asset binding and formatted review under ASan/UBSan.
+Successful formatting must preserve the digest, primitive/container count and review
+pair count when pagination is disabled. Precomputed fixture seeds need only Python
+stdlib to package; no issuer secret or crypto dependency is needed in the CI builder.

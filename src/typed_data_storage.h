@@ -2,6 +2,7 @@
 
 #include "token_call.h"
 #include "typed_data.h"
+#include "typed_data_filters.h"
 
 #define TYPED_DATA_UI_BYTES 2048
 
@@ -13,6 +14,8 @@ typedef struct {
     uint32_t expected_len;
     size_t received_len;
     uint8_t pair_count;
+    uint8_t filter_count;
+    bool filtered;
     bool has_chain_id;
     bool has_verifying_contract;
     bool finished;
@@ -40,3 +43,7 @@ bool typed_data_store_ui(const void *bytes, size_t length);
 const void *typed_data_ui(void);
 /** Erase staged payload/review, including leftovers from a prior app interruption. */
 void typed_data_storage_clear(void);
+
+/* Accept only authenticated records before any typed-message payload byte. */
+bool typed_data_store_filter(typed_data_session_t *session, const typed_filter_record_t *record);
+const typed_filter_set_t *typed_data_filters(void);

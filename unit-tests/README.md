@@ -98,3 +98,10 @@ Just execute in `unit-tests` folder
 ```
 
 it will output `coverage.total` and `coverage/` folder with HTML details (in `coverage/index.html`).
+
+`test_typed_filters` covers authenticated schema/domain bindings, record limits,
+asset references, unchanged VM64 hashes and full review. The session targets test
+real handler lifecycle and authentication wiring with SDK mocks, both with a test
+authority and without one. `test_typed_filter_key` checks release/test build isolation.
+Device tests require `DEBUG=1 TOKEN_METADATA_TEST_KEY=1 TYPED_FILTER_TEST_KEY=1` and
+pytest options `--token-metadata-test-key --typed-filter-test-key`.

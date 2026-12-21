@@ -181,6 +181,9 @@ int ui_display_typed_data(void) {
         review_title = PIC(titles->review);
         confirmation_title = PIC(titles->confirmation);
     }
+#ifdef TYPED_FILTER_TEST_KEY
+    if (G_context.typed_data.filtered) review_title = "TEST typed formats";
+#endif
     nbgl_useCaseReview(TYPE_MESSAGE,
                        &list,
                        &ICON_APP_BOILERPLATE,
