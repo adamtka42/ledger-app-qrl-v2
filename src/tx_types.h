@@ -90,4 +90,6 @@ typedef struct {
     uint32_t field_pos;           /// payload bytes consumed so far
     uint32_t list_remaining;      /// outer list payload bytes still expected
     uint32_t total_len;           /// bytes fed so far, checked against TX_MAX_TOTAL_LEN
+    uint32_t data_start;  /// absolute offset of the first data byte, excluding its RLP header
+    uint32_t data_len;    /// complete data length, zero until its header is decoded
 } tx_stream_t;

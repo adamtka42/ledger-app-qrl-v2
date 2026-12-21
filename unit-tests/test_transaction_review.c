@@ -41,6 +41,7 @@ static uint16_t response;
 static bool spinner, status_success;
 static const char *status_text;
 static void (*review_callback)(bool);
+static bool blind_review;
 static void (*status_callback)(void);
 
 static bool fail_at(fault_t operation) {
@@ -89,7 +90,13 @@ void nbgl_useCaseReview(int type,
     (void) subtitle;
     (void) finish;
     assert_int_equal(type, TYPE_TRANSACTION);
-    assert_int_equal(pairs->nbPairs, 9);
+    bool show_hash = storage.display_tx_hash || blind_review;
+    assert_int_equal(pairs->nbPairs, 7 + storage.display_nonce + show_hash);
+    if (show_hash) {
+        const nbgl_contentTagValue_t *last = &pairs->pairs[pairs->nbPairs - 1];
+        assert_string_equal(last->item, "Transaction hash");
+        assert_int_equal(strlen(last->value), 64);
+    }
     assert_non_null(pairs->pairs);
     spinner = false;
     review_callback = choice;
@@ -105,6 +112,7 @@ void nbgl_useCaseReviewBlindSigning(int type,
                                     const void *warning,
                                     void (*choice)(bool)) {
     (void) warning;
+    blind_review = true;
     nbgl_useCaseReview(type, pairs, icon, title, subtitle, finish, choice);
 }
 
@@ -223,6 +231,7 @@ static void start_session(fault_t operation, unsigned occurrence) {
     storage.is_sending_signature = storage.display_nonce = storage.display_tx_hash = 1;
     fault = operation;
     fault_at = occurrence;
+    blind_review = false;
     fault_calls = menu_calls = review_calls = sign_calls = nvm_writes = 0;
     review_status_calls = status_calls = 0;
     response = 0;
@@ -310,6 +319,23 @@ static void test_review_status_matches_signature_result(void **state) {
     }
 }
 
+static void test_hash_policy(void **state) {
+    (void) state;
+    for (unsigned flags = 0; flags < 32; flags++) {
+        start_session(NO_FAULT, 0);
+        storage.display_tx_hash = flags & 1;
+        storage.display_nonce = (flags >> 1) & 1;
+        zond_tx_t *tx = &G_context.tx_info.tx_data;
+        tx->has_data = (flags & 4) != 0;
+        tx->has_access_list = (flags & 8) != 0;
+        // The review policy is independent of calldata and access-list presence.
+        const bool blind = (flags & 16) != 0;
+        ui_display_transaction_bs_choice(blind, tx);
+        assert_int_equal(blind_review, blind);
+        assert_int_equal(review_calls, 1);
+    }
+}
+
 static void test_rejection_status(void **state) {
     (void) state;
     for (unsigned blind = 0; blind < 2; blind++) {
@@ -330,6 +356,7 @@ int main(void) {
         cmocka_unit_test(test_preparation_failure_returns_home),
         cmocka_unit_test(test_invalid_review_state_returns_home),
         cmocka_unit_test(test_review_status_matches_signature_result),
+        cmocka_unit_test(test_hash_policy),
         cmocka_unit_test(test_rejection_status),
     };
     return cmocka_run_group_tests(tests, NULL, NULL);

@@ -353,6 +353,12 @@ tx_stream_status_e tx_stream_feed(tx_stream_t *s, zond_tx_t *tx, const uint8_t *
                 return stream_fail(s);
             }
 
+            if (s->field == TX_F_DATA) {
+                // In the single-byte form the byte we just read is the payload.
+                s->data_start = s->total_len - (uint32_t) (len - i) - (single ? 1u : 0u);
+                s->data_len = flen;
+            }
+
             if (single) {
                 if (!field_store(s, tx, &s->hdr[0], 1)) {
                     return stream_fail(s);

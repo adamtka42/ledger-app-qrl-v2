@@ -34,6 +34,11 @@ int ui_display_address(void);
  */
 int ui_display_transaction(zond_tx_t *);
 
+/** Acknowledge one set of raw calldata blocks without signing. */
+void ui_review_contract_data(action_validate_cb choice);
+void ui_contract_data_rejected(void);
+void ui_wait_for_contract_data(void);
+
 int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx);
 
 /**

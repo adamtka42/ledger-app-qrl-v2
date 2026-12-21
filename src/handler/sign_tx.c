@@ -30,10 +30,12 @@
 #include "globals.h"
 #include "request_context.h"
 #include "display.h"
+#include "menu.h"
 #include "validate.h"
 #include "send_response.h"
 #include "keccak256.h"
 #include "tx_stream.h"
+#include "tx_review_buffers.h"
 #include "dispatcher.h"  // DATA_FIRST, DATA_MORE, DATA_LAST
 
 static int abort_sign_tx(uint16_t sw) {
@@ -56,11 +58,52 @@ static int start_sign_tx(buffer_t *cdata) {
 
     tx_stream_init(&G_context.tx_info.stream, &G_context.tx_info.tx_data);
     keccak256_init(&G_context.tx_info.hash_ctx);
-    // A rejected first command must never leave a session that can continue.
+    // Latch the option before the first transaction byte arrives.
+    G_tx_review.raw.debug.enabled = N_storage.debug_contracts;
     G_context.req_type = CONFIRM_TRANSACTION;
     G_context.state = STATE_RECEIVING;
 
     return io_send_sw(SW_OK);
+}
+
+// Acknowledging raw bytes never authorizes signing. Only the normal review
+// can approve a complete transaction after the final APDU.
+static int complete_tx_part(void) {
+    transaction_ctx_t *info = &G_context.tx_info;
+    if (info->stream.field != TX_F_DONE) {
+        G_context.state = STATE_RECEIVING;
+        return io_send_sw(SW_OK);
+    }
+    if (G_tx_review.raw.debug.enabled && info->tx_data.to_len &&
+        G_tx_review.raw.debug.offset != info->stream.data_len) {
+        return abort_sign_tx(SW_BAD_STATE);
+    }
+    keccak256_finalize(&info->hash_ctx);
+    keccak256_squeeze(&info->hash_ctx, info->m_hash);
+    keccak256_clear(&info->hash_ctx);
+    G_context.state = STATE_PARSED;
+
+    zond_tx_t *tx = &info->tx_data;
+    bool blind = tx->has_data || tx->has_access_list;
+    if (blind && !N_storage.enable_blind_signing) {
+        return abort_sign_tx(SW_DENY);
+    }
+    return ui_display_transaction_bs_choice(blind, tx);
+}
+
+static void contract_data_choice(bool confirm) {
+    if (G_context.req_type != CONFIRM_TRANSACTION || G_context.state != STATE_REVIEWING_DATA ||
+        !confirm) {
+        abort_sign_tx(confirm ? SW_BAD_STATE : SW_DENY);
+        if (confirm)
+            ui_menu_main();
+        else
+            ui_contract_data_rejected();
+        return;
+    }
+    contract_debug_advance(&G_tx_review.raw.debug);
+    if (G_context.tx_info.stream.field != TX_F_DONE) ui_wait_for_contract_data();
+    complete_tx_part();
 }
 
 // Hash and parse one more part of the transaction; the last one opens the review.
@@ -76,7 +119,7 @@ static int receive_tx_part(buffer_t *cdata, uint8_t p1) {
     size_t chunk_len = cdata->size - cdata->offset;
 
     // Every raw byte is part of the sighash preimage: the type byte, the
-    // RLP headers and the `data` / `access_list` bytes the parser skips.
+    // RLP headers and the complete data and access list payloads.
     keccak256_absorb(&G_context.tx_info.hash_ctx, chunk, chunk_len);
 
     tx_stream_status_e status =
@@ -85,30 +128,23 @@ static int receive_tx_part(buffer_t *cdata, uint8_t p1) {
         return abort_sign_tx(SW_TX_PARSING_FAIL);
     }
 
-    if (p1 == DATA_MORE) {
-        if (status == TX_STREAM_FINISHED) {
-            // the outer list is already closed but the host announces more data
-            return abort_sign_tx(SW_TX_PARSING_FAIL);
+    // Only the final chunk can close the RLP list, and it must close it.
+    if ((p1 == DATA_LAST) != (status == TX_STREAM_FINISHED)) {
+        return abort_sign_tx(SW_TX_PARSING_FAIL);
+    }
+
+    transaction_ctx_t *info = &G_context.tx_info;
+    if (G_tx_review.raw.debug.enabled && info->tx_data.to_len && info->tx_data.has_data) {
+        if (!N_storage.enable_blind_signing) return abort_sign_tx(SW_DENY);
+        if (!contract_debug_feed(&G_tx_review.raw.debug, &info->stream, chunk, chunk_len))
+            return abort_sign_tx(SW_BAD_STATE);
+        if (G_tx_review.raw.debug.ready) {
+            G_context.state = STATE_REVIEWING_DATA;
+            ui_review_contract_data(contract_data_choice);
+            return 0;  // the callback resumes this APDU
         }
-        // more APDUs with transaction parts are expected
-        return io_send_sw(SW_OK);
     }
-
-    // last APDU for this transaction
-    if (status != TX_STREAM_FINISHED) {
-        return abort_sign_tx(SW_TX_PARSING_FAIL);  // truncated transaction
-    }
-    keccak256_finalize(&G_context.tx_info.hash_ctx);
-    keccak256_squeeze(&G_context.tx_info.hash_ctx, G_context.tx_info.m_hash);
-    keccak256_clear(&G_context.tx_info.hash_ctx);
-    G_context.state = STATE_PARSED;
-
-    zond_tx_t *tx = &G_context.tx_info.tx_data;
-    bool blind = tx->has_data || tx->has_access_list;
-    if (blind && !N_storage.enable_blind_signing) {
-        return abort_sign_tx(SW_DENY);
-    }
-    return ui_display_transaction_bs_choice(blind, tx);
+    return complete_tx_part();
 }
 
 // Export needs the session this transaction approved. Any other request is refused

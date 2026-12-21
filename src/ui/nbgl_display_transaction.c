@@ -33,19 +33,11 @@
 #include "request_context.h"
 #include "sw.h"
 #include "tx_format.h"
+#include "tx_review_buffers.h"
+#include "review_hex.h"
 #include "validate.h"
 #include "menu.h"
 #include "address.h"
-
-static char g_from_address[1 + ADDRESS_SIZE * 2 + 1];
-static char g_amount[TX_FORMAT_MAX_AMOUNT_LEN + 5];
-static char g_to_address[1 + ADDRESS_SIZE * 2 + 1];
-static char g_max_fees[TX_FORMAT_MAX_AMOUNT_LEN + 5];
-static char g_chain_id[TX_FORMAT_MAX_DECIMAL_DIGITS + 1];
-static char g_nonce[21];
-static char g_gas_limit[21];
-static char g_gas_tip_cap[TX_FORMAT_MAX_AMOUNT_LEN + 5];
-static char g_tx_hash[65];
 
 static nbgl_contentTagValue_t pairs[9];
 static nbgl_contentTagValueList_t pairList;
@@ -54,15 +46,6 @@ static int abort_display(uint16_t status) {
     reset_request_context();
     ui_menu_main();
     return io_send_sw(status);
-}
-
-static void bytes_to_lower_hex(const uint8_t *bytes, size_t len, char *out) {
-    static const char hex[] = "0123456789abcdef";
-    for (size_t i = 0; i < len; i++) {
-        out[2 * i] = hex[bytes[i] >> 4];
-        out[2 * i + 1] = hex[bytes[i] & 0x0f];
-    }
-    out[2 * len] = '\0';
 }
 
 // called when long press button on 3rd page is long-touched or when reject footer is touched
@@ -118,7 +101,7 @@ void print_tx_utils(zond_tx_t *tx) {
 
 // Public function to start the transaction review
 // - Check if the app is in the right state for transaction review
-// - Format the amount and address strings in g_amount and g_address buffers
+// - Format the amount and address strings
 // - Display the first screen of the transaction review
 // - Display a warning if the transaction is blind-signed
 int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx) {
@@ -127,6 +110,8 @@ int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx) {
     }
     const bool is_contract_creation = (tx->to_len == 0);
 
+    explicit_bzero(&G_tx_review, sizeof(G_tx_review));
+    final_review_t *values = &G_tx_review.final;
     print_tx_utils(tx);
 
     PRINTF("DERIVE ADDRESS START\n");
@@ -144,8 +129,10 @@ int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx) {
     PRINTF("\n");
 
     // Format from address
-    memset(g_from_address, 0, sizeof(g_from_address));
-    if (!format_checksummed_address(G_context.address, g_from_address, sizeof(g_from_address))) {
+    memset(values->from_address, 0, sizeof(values->from_address));
+    if (!format_checksummed_address(G_context.address,
+                                    values->from_address,
+                                    sizeof(values->from_address))) {
         return abort_display(SW_DISPLAY_ADDRESS_FAIL);
     }
 
@@ -154,16 +141,16 @@ int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx) {
     if (!format_qrl_amount(tx->value, tx->value_len, amount, sizeof(amount)))
         return abort_display(SW_DISPLAY_AMOUNT_FAIL);
     PRINTF("amount %s\n", amount);
-    memset(g_amount, 0, sizeof(g_amount));
-    snprintf(g_amount, sizeof(g_amount), "QRL %s", amount);
+    memset(values->amount, 0, sizeof(values->amount));
+    snprintf(values->amount, sizeof(values->amount), "QRL %s", amount);
 
     // An empty recipient creates a contract; it is not the zero address.
-    memset(g_to_address, 0, sizeof(g_to_address));
+    memset(values->to_address, 0, sizeof(values->to_address));
     if (!is_contract_creation &&
-        !format_checksummed_address(tx->to, g_to_address, sizeof(g_to_address))) {
+        !format_checksummed_address(tx->to, values->to_address, sizeof(values->to_address))) {
         return abort_display(SW_DISPLAY_ADDRESS_FAIL);
     }
-    PRINTF("to %s\n", g_to_address);
+    PRINTF("to %s\n", values->to_address);
 
     // Format max_fees
     uint8_t fee_product[TX_FORMAT_MAX_INTEGER_BYTES];
@@ -178,15 +165,21 @@ int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx) {
         !format_qrl_amount(fee_product, fee_product_len, max_fees, sizeof(max_fees)))
         return abort_display(SW_DISPLAY_AMOUNT_FAIL);
     PRINTF("max fees %s\n", max_fees);
-    memset(g_max_fees, 0, sizeof(g_max_fees));
-    snprintf(g_max_fees, sizeof(g_max_fees), "QRL %s", max_fees);
+    memset(values->max_fees, 0, sizeof(values->max_fees));
+    snprintf(values->max_fees, sizeof(values->max_fees), "QRL %s", max_fees);
 
     // Setup data to display
-    if (!uint8_array_to_decimal(tx->chain_id, tx->chain_id_len, g_chain_id, sizeof(g_chain_id)) ||
-        !uint8_array_to_decimal(tx->gas, tx->gas_len, g_gas_limit, sizeof(g_gas_limit)) ||
+    if (!uint8_array_to_decimal(tx->chain_id,
+                                tx->chain_id_len,
+                                values->chain_id,
+                                sizeof(values->chain_id)) ||
+        !uint8_array_to_decimal(tx->gas,
+                                tx->gas_len,
+                                values->gas_limit,
+                                sizeof(values->gas_limit)) ||
         !format_qrl_amount(tx->gas_tip_cap, tx->gas_tip_cap_len, amount, sizeof(amount)))
         return abort_display(SW_DISPLAY_AMOUNT_FAIL);
-    snprintf(g_gas_tip_cap, sizeof(g_gas_tip_cap), "QRL %s", amount);
+    snprintf(values->gas_tip_cap, sizeof(values->gas_tip_cap), "QRL %s", amount);
 
     size_t count = 0;
 #define ADD_PAIR(label, text)          \
@@ -194,25 +187,29 @@ int ui_display_transaction_bs_choice(bool is_blind_signed, zond_tx_t *tx) {
         pairs[count].item = (label);   \
         pairs[count++].value = (text); \
     } while (0)
-    ADD_PAIR("From", g_from_address);
-    ADD_PAIR("Amount", g_amount);
+    ADD_PAIR("From", values->from_address);
+    ADD_PAIR("Amount", values->amount);
     if (is_contract_creation) {
         ADD_PAIR("Operation", "Create contract");
     } else {
-        ADD_PAIR("To", g_to_address);
+        ADD_PAIR("To", values->to_address);
     }
-    ADD_PAIR("Chain ID", g_chain_id);
-    ADD_PAIR("Gas limit", g_gas_limit);
-    ADD_PAIR("Priority fee / gas", g_gas_tip_cap);
-    ADD_PAIR("Max fees", g_max_fees);
+    ADD_PAIR("Chain ID", values->chain_id);
+    ADD_PAIR("Gas limit", values->gas_limit);
+    ADD_PAIR("Priority fee / gas", values->gas_tip_cap);
+    ADD_PAIR("Max fees", values->max_fees);
     if (N_storage.display_nonce) {
-        if (!uint8_array_to_decimal(tx->nonce, tx->nonce_len, g_nonce, sizeof(g_nonce)))
+        if (!uint8_array_to_decimal(tx->nonce, tx->nonce_len, values->nonce, sizeof(values->nonce)))
             return abort_display(SW_DISPLAY_AMOUNT_FAIL);
-        ADD_PAIR("Nonce", g_nonce);
+        ADD_PAIR("Nonce", values->nonce);
     }
-    if (N_storage.display_tx_hash) {
-        bytes_to_lower_hex(G_context.tx_info.m_hash, 32, g_tx_hash);
-        ADD_PAIR("Transaction hash", g_tx_hash);
+    if (is_blind_signed || N_storage.display_tx_hash) {
+        bytes_to_lower_hex(G_context.tx_info.m_hash, 32, values->tx_hash);
+#ifdef SCREEN_SIZE_WALLET
+        ADD_PAIR("Transaction hash", values->tx_hash);
+#else
+        ADD_PAIR("Tx hash", values->tx_hash);
+#endif
     }
 #undef ADD_PAIR
 

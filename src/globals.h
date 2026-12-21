@@ -39,6 +39,7 @@ typedef struct internal_storage_t {
     uint8_t display_tx_hash;
     uint8_t initialized;
     uint8_t is_sending_signature;
+    uint8_t debug_contracts;
 } internal_storage_t __attribute__((aligned(64)));
 
 _Static_assert(offsetof(internal_storage_t, sig) % 64 == 0, "sig must be page aligned");

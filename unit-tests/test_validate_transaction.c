@@ -11,6 +11,7 @@
 #include "os.h"
 #include "globals.h"
 #include "request_context.h"
+#include "tx_review_buffers.h"
 #include "sign.h"
 #include "sw.h"
 #include "validate.h"
@@ -121,6 +122,24 @@ static void assert_discarded(uint16_t expected_status) {
     assert_int_equal(nvm_writes, 1);
 }
 
+static unsigned menu_returns;
+void ui_menu_main(void) {
+    menu_returns++;
+}
+
+static void test_reset_dismisses_data_wait(void **state) {
+    (void) state;
+    reset_session();
+    G_context.req_type = CONFIRM_TRANSACTION;
+    G_context.state = STATE_RECEIVING;
+    G_tx_review.raw.debug.offset = 4;
+    menu_returns = 0;
+    reset_request_context();
+    assert_int_equal(menu_returns, 1);
+    reset_request_context();
+    assert_int_equal(menu_returns, 1);
+}
+
 static void test_reset_cancels_pending_export(void **state) {
     (void) state;
     const global_ctx_t zero = {0};
@@ -134,7 +153,10 @@ static void test_reset_cancels_pending_export(void **state) {
         storage.initialized = 1;
         storage.sig[0] = 0xa5;
         storage.pk[0] = 0xb6;
+        memset(&G_tx_review, 0x55, sizeof(G_tx_review));
         reset_request_context();
+        const uint8_t cleared[sizeof(G_tx_review)] = {0};
+        assert_memory_equal(&G_tx_review, cleared, sizeof(cleared));
         assert_memory_equal(&G_context, &zero, sizeof(G_context));
         assert_int_equal(storage.is_sending_signature, 0);
         assert_int_equal(nvm_writes, 1);
@@ -229,6 +251,7 @@ static void test_verified_signature_is_exported(void **state) {
 
 int main(void) {
     const struct CMUnitTest tests[] = {
+        cmocka_unit_test(test_reset_dismisses_data_wait),
         cmocka_unit_test(test_reset_cancels_pending_export),
         cmocka_unit_test(test_idle_reset_does_not_write_nvm),
         cmocka_unit_test(test_invalid_callback_cannot_sign),

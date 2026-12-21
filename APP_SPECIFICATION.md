@@ -80,6 +80,37 @@ The input data is the RLP encoded transaction streamed to the device in 255 byte
 
 As the signature size exceeds maximum APDU response length, responses will be chunked with max size of 258 bytes each. The main app should request each chunk manually with index from 0-17, where the first chunk will be automatically returned after the last transaction data is sent and the signature is computed.
 
+#### Transaction hash and raw call data
+
+For every blind-signed transaction, the device displays the 32-byte Keccak-256
+digest of the full unsigned type-2 preimage. This includes a transaction that
+requires blind signing solely because of its access list. For clear signing,
+the digest appears only when **Transaction hash** is enabled.
+
+**Debug contracts** is off by default. The device reads this setting when
+it accepts the signing path. For a call with a recipient and nonempty
+`data`, it shows the raw bytes in hex before the usual blind-signing review.
+**Blind signing** must still be enabled. Deployment bytecode and access
+lists have no function selector and are excluded from this extra review.
+
+- **Selector** shows the first four bytes. A shorter payload appears as **Raw data**.
+- **Word N** shows a 64-byte QRVM word, starting at index 1. A word can hold
+  an offset or part of an argument. **Tail N** shows a final partial word.
+- The device preserves leading zeros and displays bytes in wire order.
+  No ABI or contract identity is inferred from these values.
+
+A wallet must wait for user input on any transaction data APDU, including
+`P1=01`. A review groups the blocks completed by that APDU. Split blocks
+carry over into the next APDU. Continuing the review only acknowledges those
+bytes. While more chunks are expected, the device shows a receiving screen.
+Cancel there to discard the session. A later continuation returns `B007`.
+Rejecting a pending review returns `6985` and discards the session. Signing still
+requires a complete valid transaction and final user approval. The command
+format and signature retrieval procedure are unchanged.
+
+To try the sample in Speculos, enable both settings and run
+`tests/venv/bin/python examples/debug_contracts.py --url http://127.0.0.1:5003`.
+
 #### Coding
 
 ##### `Command`

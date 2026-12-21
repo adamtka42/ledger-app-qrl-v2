@@ -61,7 +61,7 @@ target_link_libraries(test_address_format PUBLIC address_format hashes cmocka gc
 add_test(test_address_format test_address_format)
 
 # streaming parser (tx_stream.c depends only on tx_types.h, no SDK headers)
-add_executable(test_tx_stream test_tx_stream.c)
+add_executable(test_tx_stream test_tx_stream.c ../src/contract_debug.c)
 add_library(tx_stream ../src/tx_stream.c)
 target_link_libraries(test_tx_stream PUBLIC tx_stream cmocka gcov)
 add_test(test_tx_stream test_tx_stream)
