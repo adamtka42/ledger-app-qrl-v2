@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Review and sign QRL text in Speculos; never broadcasts anything."""
+"""Review and sign QRL message bytes in Speculos without broadcasting."""
 import argparse
 import json
 from pathlib import Path
@@ -10,7 +10,9 @@ from dilithium_py.ml_dsa import ML_DSA_87
 from ragger.bip import pack_derivation_path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
-from application_client.personal_message import PATH, MAX_MESSAGE_LEN, personal_message_hash
+from application_client.personal_message import (
+    PATH, MAX_MESSAGE_LEN, MAX_TOUCH_MESSAGE_LEN, personal_message_hash, review_as_hex,
+)
 from application_client.transaction_helpers import SIGNING_CONTEXT
 
 
@@ -19,18 +21,28 @@ def main():
     parser.add_argument("--url", default="http://127.0.0.1:5003")
     parser.add_argument("--path", default=PATH)
     source = parser.add_mutually_exclusive_group()
-    source.add_argument("--message", default=None)
+    source.add_argument("--message", help="Text encoded as UTF-8, including literal 0x prefixes")
+    source.add_argument("--hex", dest="hex_data", help="Raw bytes as hex digits, e.g. 4100ff42")
     source.add_argument("--message-file", type=Path, help="Read exact bytes; preserve trailing newlines")
     parser.add_argument("--output", type=Path, help="Save public key, message and signature as JSON")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
-    message = (args.message_file.read_bytes() if args.message_file else
-               (args.message if args.message is not None else "Login to example.app\nNonce: 123456").encode("utf-8"))
-    if len(message) > MAX_MESSAGE_LEN or message.count(b"\n") > 32 or any(
-            c != 10 and not 0x20 <= c <= 0x7e for c in message):
-        raise ValueError("Supported text: up to 1024 bytes, printable ASCII and at most 32 LF newlines")
+    if args.message_file is not None:
+        message = args.message_file.read_bytes()
+    elif args.hex_data is not None:
+        message = bytes.fromhex(args.hex_data)
+    else:
+        text = args.message if args.message is not None else "Login to example.app\nNonce: 123456"
+        message = text.encode("utf-8")
+    if len(message) > MAX_TOUCH_MESSAGE_LEN:
+        raise ValueError(f"Message exceeds {MAX_TOUCH_MESSAGE_LEN} bytes")
+    if len(message) > MAX_MESSAGE_LEN:
+        print(f"Requires Flex or Stax. Nano accepts up to {MAX_MESSAGE_LEN} bytes.")
     digest = personal_message_hash(message)
-    print(f"Message ({len(message)} bytes):\n{message.decode('ascii') if message else '<empty message>'}")
+    if review_as_hex(message):
+        print(f"Hex bytes ({len(message)} bytes)\n{message.hex()}")
+    else:
+        print(f"Message ({len(message)} bytes)\n{message.decode('ascii') if message else '<empty message>'}")
     print(f"QRL personal-sign hash: {digest.hex()}")
     if args.dry_run:
         return

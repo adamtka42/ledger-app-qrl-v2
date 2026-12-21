@@ -4,6 +4,11 @@
 
 _Static_assert(PERSONAL_MESSAGE_MAX_PARTS * sizeof(uint16_t) <= sizeof(keccak256_ctx),
                "review offsets exceed the hash workspace");
+_Static_assert(2 * PERSONAL_MESSAGE_HEX_PAGE_BYTES + 1 <= sizeof(keccak256_ctx),
+               "hex review exceeds the hash workspace");
+_Static_assert(PERSONAL_MESSAGE_MAX_LEN <=
+                   PERSONAL_MESSAGE_HEX_PAGE_BYTES * PERSONAL_MESSAGE_MAX_PARTS,
+               "maximum binary message needs too many pages");
 
 bool personal_message_init(personal_message_t *message, uint32_t length) {
     if (message == NULL) return false;
@@ -41,20 +46,20 @@ static bool message_is_complete(const personal_message_t *message) {
 bool personal_message_feed(personal_message_t *message, const uint8_t *data, size_t length) {
     if (message == NULL || (data == NULL && length != 0) || !message_accepts(message, length))
         return false;
-    size_t newlines = message->newlines;
-    for (size_t i = 0; i < length; i++) {
-        if (data[i] == '\n')
-            newlines++;
-        else if (data[i] < 0x20 || data[i] > 0x7e)
-            return false;
+    // Never use a C string operation on unclassified input. A late NUL or a
+    // non-ASCII byte changes the review of every chunk, including earlier ones.
+    for (size_t i = 0; i < length && !message->show_hex; i++) {
+        if (data[i] == '\n') {
+            message->show_hex = ++message->newlines > PERSONAL_MESSAGE_MAX_NEWLINES;
+        } else {
+            message->show_hex = data[i] < 0x20 || data[i] > 0x7e;
+        }
     }
-    if (newlines > PERSONAL_MESSAGE_MAX_NEWLINES) return false;
     if (length != 0) {
         memcpy(message->text + message->received_len, data, length);
         keccak256_absorb(&message->hash_ctx, data, length);
     }
     message->received_len += length;
-    message->newlines = newlines;
     return true;
 }
 
@@ -67,9 +72,26 @@ bool personal_message_finish(personal_message_t *message) {
     return true;
 }
 
+// Format only the requested page. The source buffer can contain embedded NULs.
+static void format_hex_page(personal_message_t *message, size_t index) {
+    static const char digits[] = "0123456789abcdef";
+    const size_t start = index * PERSONAL_MESSAGE_HEX_PAGE_BYTES;
+    size_t len = message->expected_len - start;
+    if (len > PERSONAL_MESSAGE_HEX_PAGE_BYTES) len = PERSONAL_MESSAGE_HEX_PAGE_BYTES;
+    for (size_t i = 0; i < len; i++) {
+        uint8_t byte = (uint8_t) message->text[start + i];
+        message->hex_page[2 * i] = digits[byte >> 4];
+        message->hex_page[2 * i + 1] = digits[byte & 15];
+    }
+    message->hex_page[2 * len] = '\0';
+}
+
 const char *personal_message_page(personal_message_t *message, size_t index) {
     if (!message || index >= message->review_parts) return NULL;
-
+    if (message->show_hex) {
+        format_hex_page(message, index);
+        return message->hex_page;
+    }
     return message->text + message->offsets[index];
 }
 
@@ -107,7 +129,19 @@ bool personal_message_prepare_review(personal_message_t *message,
     *count = 0;
     if (!message || !message->finished || message->review_parts || !message_is_complete(message))
         return false;
-    if (!prepare_text(message, page_length)) return false;
+    if (message->show_hex) {
+        size_t parts = (message->expected_len + PERSONAL_MESSAGE_HEX_PAGE_BYTES - 1) /
+                       PERSONAL_MESSAGE_HEX_PAGE_BYTES;
+        // Never allow NBGL to hide a suffix behind an optional details view.
+        for (size_t i = 0; i < parts; i++) {
+            format_hex_page(message, i);
+            if (page_length && page_length(message->hex_page) != strlen(message->hex_page))
+                return false;
+        }
+        message->review_parts = (uint8_t) parts;
+    } else if (!prepare_text(message, page_length)) {
+        return false;
+    }
     *count = message->review_parts;
     return true;
 }

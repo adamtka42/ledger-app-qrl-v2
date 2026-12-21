@@ -110,6 +110,42 @@ static size_t one_byte_page(char *text) {
     return 1;
 }
 
+/* One page per leading marker, then one page for the remaining text. */
+static size_t marker_page_length(char *text) {
+    return text[0] == '#' ? 1 : strlen(text);
+}
+
+static void test_exact_page_limit(void **state) {
+    (void) state;
+    personal_message_t message;
+    uint8_t input[PERSONAL_MESSAGE_MAX_LEN];
+    size_t count;
+    for (size_t pages = 96; pages <= 97; pages++) {
+        memset(input, '#', pages - 1);
+        for (size_t i = pages - 1; i < sizeof(input); i++) input[i] = 'a' + i % 26;
+        assert_true(personal_message_init(&message, sizeof(input)));
+        assert_true(personal_message_feed(&message, input, sizeof(input)));
+        assert_true(personal_message_finish(&message));
+        bool ok = personal_message_prepare_review(&message, &count, marker_page_length);
+        if (pages == 97) {
+            assert_false(ok);
+            assert_int_equal(count, 0);
+            assert_null(personal_message_page(&message, 0));
+            continue;
+        }
+        assert_true(ok);
+        assert_int_equal(count, pages);
+        for (size_t i = 0; i < count; ++i) {
+            const char *part = personal_message_page(&message, i);
+            size_t length = i + 1 == count ? sizeof(input) - i : 1;
+            assert_non_null(part);
+            assert_int_equal(strlen(part), length);
+            assert_memory_equal(part, input + i, length);
+        }
+        assert_null(personal_message_page(&message, count));
+    }
+}
+
 static void test_page_selection(void **state) {
     (void) state;
     char text[PERSONAL_MESSAGE_MAX_LEN];
@@ -161,23 +197,66 @@ static void test_invalid_input(void **state) {
     assert_false(personal_message_init(&message, PERSONAL_MESSAGE_MAX_LEN + 1));
     assert_false(personal_message_init(&message, UINT32_MAX));
     assert_false(personal_message_init(NULL, 1));
-    const uint8_t invalid[] = {0, '\t', '\r', 0x1f, 0x7f, 0x80, 0xff};
-    for (size_t i = 0; i < sizeof(invalid); i++) {
-        assert_true(personal_message_init(&message, 3));
-        assert_true(personal_message_feed(&message, (const uint8_t *) "Hi", 2));
-        assert_false(personal_message_feed(&message, invalid + i, 1));
-        assert_int_equal(message.received_len, 2);
-        assert_memory_equal(message.text, "Hi", 2);
-        assert_false(personal_message_finish(&message));
-    }
+    assert_null(personal_message_page(NULL, 0));
     assert_true(personal_message_init(&message, 1));
     assert_false(personal_message_feed(&message, (const uint8_t *) "Hi", 2));
     assert_false(personal_message_feed(&message, NULL, 1));
-    uint8_t newlines[PERSONAL_MESSAGE_MAX_NEWLINES + 1];
-    memset(newlines, '\n', sizeof(newlines));
-    assert_true(personal_message_init(&message, sizeof(newlines)));
-    assert_false(personal_message_feed(&message, newlines, sizeof(newlines)));
     assert_int_equal(message.received_len, 0);
+    assert_false(personal_message_finish(&message));
+    assert_null(personal_message_page(&message, 0));
+}
+
+static void test_binary_messages(void **state) {
+    (void) state;
+    const uint8_t data[] = {0, 0xff, 0x80};
+    personal_message_t message;
+    size_t count;
+    assert_true(personal_message_init(&message, sizeof(data)));
+    assert_true(personal_message_feed(&message, data, sizeof(data)));
+    assert_true(personal_message_finish(&message));
+    assert_hash(message.digest, "d75ac4f33ed392f15aab236dbdea4ff3415412b24e2ff52af128f96fb3cce01e");
+    assert_false(personal_message_prepare_review(&message, &count, one_byte_page));
+    assert_int_equal(count, 0);
+    assert_null(personal_message_page(&message, 0));
+    assert_true(personal_message_prepare_review(&message, &count, test_page_length));
+    assert_string_equal(personal_message_page(&message, 0), "00ff80");
+    assert_null(personal_message_page(&message, 1));
+    assert_false(personal_message_prepare_review(&message, &count, NULL));
+
+    // UTF-8 "Żółw", including every split inside a multibyte character.
+    const uint8_t utf8[] = {0xc5, 0xbb, 0xc3, 0xb3, 0xc5, 0x82, 0x77};
+    for (size_t split = 0; split <= sizeof(utf8); split++) {
+        assert_true(personal_message_init(&message, sizeof(utf8)));
+        assert_true(personal_message_feed(&message, utf8, split));
+        assert_true(personal_message_feed(&message, utf8 + split, sizeof(utf8) - split));
+        assert_true(personal_message_finish(&message));
+        assert_hash(message.digest,
+                    "589a3348c8f8a9f2df52831f2365c5c44ed09bee142ecd82b0c6954bf1611095");
+        assert_true(personal_message_prepare_review(&message, &count, test_page_length));
+        assert_string_equal(personal_message_page(&message, 0), "c5bbc3b3c58277");
+    }
+}
+
+static void test_mode_selection(void **state) {
+    (void) state;
+    personal_message_t message;
+    for (unsigned byte = 0; byte <= UINT8_MAX; byte++) {
+        uint8_t last = (uint8_t) byte;
+        assert_true(personal_message_init(&message, 3));
+        assert_true(personal_message_feed(&message, (const uint8_t *) "Hi", 2));
+        assert_false(message.show_hex);
+        assert_true(personal_message_feed(&message, &last, 1));
+        assert_int_equal(message.show_hex, byte != '\n' && (byte < 0x20 || byte > 0x7e));
+    }
+    uint8_t lines[33];
+    memset(lines, '\n', sizeof(lines));
+    assert_true(personal_message_init(&message, sizeof(lines)));
+    assert_true(personal_message_feed(&message, lines, 32));
+    assert_false(message.show_hex);
+    assert_true(personal_message_feed(&message, lines + 32, 1));
+    assert_true(message.show_hex);
+    assert_true(personal_message_finish(&message));
+    assert_hash(message.digest, "e8c8f4aeae7d736bfee8316ea45216ee3ebf61671bc62e358485643763c66c1c");
 }
 
 int main(void) {
@@ -186,6 +265,9 @@ int main(void) {
         cmocka_unit_test(test_review_roundtrip),
         cmocka_unit_test(test_stream_boundaries),
         cmocka_unit_test(test_invalid_input),
+        cmocka_unit_test(test_binary_messages),
+        cmocka_unit_test(test_mode_selection),
+        cmocka_unit_test(test_exact_page_limit),
         cmocka_unit_test(test_page_selection),
         cmocka_unit_test(test_review_requires_finished_message),
     };

@@ -76,9 +76,10 @@ void nbgl_useCaseReview(int type,
                         void (*choice)(bool)) {
     assert_int_equal(type, TYPE_MESSAGE);
     assert_non_null(icon);
-    assert_string_equal(title, "Review message");
+    bool hex = G_context.message_info.show_hex;
+    assert_string_equal(title, hex ? "Review hex message" : "Review message");
     assert_null(subtitle);
-    assert_string_equal(finish, "Sign message");
+    assert_string_equal(finish, hex ? "Sign hex message" : "Sign message");
     assert_null(pairs->pairs);
     assert_non_null(pairs->callback);
     assert_true(pairs->wrapping);
@@ -318,9 +319,45 @@ static void test_review_preparation_errors(void **state) {
     assert_null(review);
 }
 
+static void test_hex_callback_roundtrip(void **state) {
+    (void) state;
+    uint8_t data[PERSONAL_MESSAGE_MAX_LEN];
+    for (size_t i = 0; i < sizeof(data); i++) data[i] = (uint8_t) i;
+    const size_t page = PERSONAL_MESSAGE_HEX_PAGE_BYTES;
+    const size_t lengths[] = {1, page - 1, page, page + 1, sizeof(data)};
+    for (size_t i = 0; i < sizeof(lengths) / sizeof(*lengths); i++) {
+        const size_t len = lengths[i];
+        prepare((const char *) data, len);
+        assert_int_equal(ui_display_personal_message(), 0);
+        assert_non_null(review);
+        const size_t parts = (len + page - 1) / page;
+        assert_int_equal(review->nbPairs, 2 + parts);
+        for (size_t j = parts; j-- > 0;) {
+            const nbgl_contentTagValue_t *pair = review->callback(2 + j);
+            assert_non_null(pair);
+            assert_true(pair->forcePageStart);
+            char label[24] = "Hex bytes";
+            if (parts > 1)
+                snprintf(label,
+                         sizeof(label),
+                         "Hex bytes (%u/%u)",
+                         (unsigned) j + 1,
+                         (unsigned) parts);
+            assert_string_equal(pair->item, label);
+            char expected[2 * PERSONAL_MESSAGE_HEX_PAGE_BYTES + 1];
+            for (size_t k = 0; k < page && j * page + k < len; k++)
+                snprintf(expected + k * 2, 3, "%02x", data[j * page + k]);
+            assert_string_equal(pair->value, expected);
+            assert_memory_equal(G_context.message_info.text, data, len);
+        }
+        assert_null(review->callback(2 + parts));
+    }
+}
+
 int main(void) {
     const struct CMUnitTest tests[] = {
         cmocka_unit_test(test_review_callback_roundtrip),
+        cmocka_unit_test(test_hex_callback_roundtrip),
         cmocka_unit_test(test_review_lifetime_and_decision),
         cmocka_unit_test(test_review_preparation_errors),
         cmocka_unit_test(test_callback_guards_individually),

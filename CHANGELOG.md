@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Personal messages of up to 1024 bytes of printable ASCII are signed in the QRL signed-message format through the new `SIGN_PERSONAL_MESSAGE` command (`INS 0x08`), after the account, the byte count and the complete message are reviewed on the device; see `APP_SPECIFICATION.md`
+- `SIGN_PERSONAL_MESSAGE` (`INS 0x08`) signs arbitrary bytes using the QRL personal-sign prefix. Before signing, review the account, byte count and full message as text or hexadecimal. Messages may contain up to 1024 bytes on Nano S+/X and 2048 bytes on Stax/Flex. See [the APDU specification](APP_SPECIFICATION.md#sign-personal-message).
 
 ### Changed
 

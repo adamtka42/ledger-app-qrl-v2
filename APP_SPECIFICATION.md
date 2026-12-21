@@ -8,7 +8,7 @@ The application covers the following functionalities :
 
 - Get a public QRL v2.0 address given a BIP 32 path
 - Sign a QRL v2.0 transaction given a BIP 32 path and RLP encoded transaction data
-- Sign a readable personal message using the QRL signed-message format
+- Sign a personal message in text or hex view using the QRL signed-message format
 - Retrieve the QRL v2.0 app version
 - Retrieve the QRL v2.0 app name
 
@@ -175,19 +175,30 @@ None
 It is separate from transaction signing and does not require blind signing.
 
 1. `P1=00, P2=00`: BIP32 path in the same format as SIGN_TX, followed by the
-   unsigned 4-byte big-endian message length. No text in this first command.
-2. `P1=01, P2=00`: nonempty intermediate text chunks (up to 255 bytes).
-3. `P1=02, P2=00`: the final text chunk. For an empty message send an empty
+   unsigned 4-byte big-endian message length. No message bytes in this first command.
+2. `P1=01, P2=00`: nonempty intermediate byte chunks (up to 255 bytes).
+3. `P1=02, P2=00`: the final byte chunk. For an empty message send an empty
    final chunk. The device reviews only after exactly the declared length arrives.
 4. After user approval the response contains signature chunk 0. Retrieve chunks
    1 through 17 with `P1=02, P2=01..11` (hex), with empty command data, using
    **INS=08**, not SIGN_TX. The complete signature is 4627 bytes.
 
-Version 1 supports up to 1024 raw bytes of printable ASCII (`20..7E`) and at
-most 32 LF bytes (`0A`). Non-ASCII UTF-8, NUL, tabs, CR and other controls are
-rejected with `6A80`; there is no binary or hash-only signing fallback. Bytes
-are neither normalized nor interpreted as hexadecimal text. The empty message
-has a labeled empty preview and length zero. Existing app BIP32 policy applies.
+The length counts **raw bytes**. Nano S+ and Nano X accept up to 1024 bytes.
+Stax and Flex accept up to 2048 bytes. Wallets targeting all models can use
+1024 bytes as the portable limit. The device chooses one view for the entire
+message after receiving the last chunk.
+
+- **Message** shows printable ASCII (`20..7E`) and up to 32 LF bytes (`0A`).
+  An empty message has a labeled empty preview and length zero.
+- **Hex bytes** shows every byte as two lowercase hex digits when any other
+  byte occurs, or when there are more than 32 LF bytes. This includes non-ASCII
+  UTF-8, malformed UTF-8, NUL, tabs and CR. The first and last screens identify
+  hex review. For example, UTF-8 `Żółw` is seven bytes, shown as `c5bbc3b3c58277`.
+
+The app hashes the original bytes exactly once, including bytes after any NUL.
+It does not normalize Unicode, interpret hex-looking ASCII or sign the displayed
+hex encoding. APDU boundaries may split UTF-8 sequences. The BIP32 path policy
+and the message signing context remain unchanged.
 
 The signed digest is the format used by go-qrl `accounts.TextHash` and
 web3-qrl-accounts `hashMessage`:
@@ -205,11 +216,13 @@ that API's automatic hex decoding. For example literal ASCII `0x1234` should
 be checked with `hashMessage("0x307831323334")`.
 
 Review shows the derived account, exact byte count and the complete message.
-All models receive numbered fragments sized with NBGL font and layout metrics, with
-word wrapping. Each fragment fits a normal review page without an optional More
-view. Spaces and LF bytes are preserved across fragment boundaries. The final
-action is Sign message on all four models.
-Text is erased after approval, rejection or abort. Fetching a signature requires
+All devices use mandatory pages sized with NBGL font and layout metrics.
+The app checks that each fragment fits a single page, including on Nano where
+automatic pagination can repeat text after separators. Hex pages contain up
+to 16 original bytes on Nano and 48 on Stax and Flex. Each page is rendered
+on demand from the original message. The final action is `Sign message` or
+`Sign hex message`. No optional More view is needed to read the full payload.
+Message data is erased after approval, rejection or abort. Fetching a signature requires
 the approved message session; new messages, transaction starts and address
 derivation invalidate previous exports. Wrong lengths/oversize return `6A87`,
 wrong parameters `6A86`, wrong session `B007`, user rejection `6985`.
@@ -218,9 +231,11 @@ Manual Speculos example (no blockchain connection):
 
 ```sh
 tests/venv/bin/python examples/personal_message.py --url http://127.0.0.1:5003
+tests/venv/bin/python examples/personal_message.py --message "Żółw"
+tests/venv/bin/python examples/personal_message.py --hex 4100ff42
 ```
 
-Use `--message`, `--message-file`, `--dry-run`, or `--output /tmp/message.json`.
+Use `--message`, `--hex`, `--message-file`, `--dry-run`, or `--output /tmp/message.json`.
 The JSON output contains public verification data only. Wallets must integrate
 this APDU sequence and verify signatures against the QRL message digest.
 
@@ -231,7 +246,6 @@ The following standard Status Words are returned for all APDUs.
 | SW       | SW name                     | Description                                           |
 | ---      | ---                         | ---                                                   |
 |   6985   | SW_DENY                     | Rejected by user                                      |
-|   6A80   | SW_MESSAGE_INVALID          | Personal message contains unsupported text            |
 |   6A86   | SW_WRONG_P1P2               | Either P1 or P2 is incorrect                          |
 |   6A87   | SW_WRONG_DATA_LENGTH        | Lc or minimum APDU length is incorrect                |
 |   6D00   | SW_INS_NOT_SUPPORTED        | No command exists with INS                            |

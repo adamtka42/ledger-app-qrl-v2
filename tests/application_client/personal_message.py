@@ -1,11 +1,16 @@
-"""QRL personal-sign framing: raw text bytes, not a host-supplied digest."""
+"""QRL personal-sign framing: raw bytes, not a host-supplied digest."""
 from Crypto.Hash import keccak
 from ragger.bip import pack_derivation_path
 
 from .boilerplate_command_sender import CLA, InsType
 
 PATH = "m/44'/238'/0'/0/0"
-MAX_MESSAGE_LEN = 1024
+MAX_MESSAGE_LEN = 1024  # Portable limit on every supported device.
+MAX_TOUCH_MESSAGE_LEN = 2048
+
+
+def review_as_hex(message: bytes) -> bool:
+    return message.count(b"\n") > 32 or any(c != 10 and not 0x20 <= c <= 0x7e for c in message)
 
 
 def personal_message_hash(message: bytes, prefix=b"\x19QRL Signed Message:\n") -> bytes:

@@ -5,10 +5,13 @@ import pytest
 from Crypto.Hash import keccak
 from dilithium_py.ml_dsa import ML_DSA_87
 from ragger.bip import pack_derivation_path
+from ragger.backend import RaisePolicy
 from ragger.error import ExceptionRAPDU
 
 from application_client.boilerplate_command_sender import BoilerplateCommandSender, CLA, InsType, Errors
-from application_client.personal_message import PATH, MAX_MESSAGE_LEN, personal_message_hash, start_message, send_message
+from application_client.personal_message import (
+    PATH, MAX_MESSAGE_LEN, MAX_TOUCH_MESSAGE_LEN, personal_message_hash, start_message, send_message,
+)
 from application_client.transaction_helpers import SIGNING_CONTEXT, get_public_key_chunks, get_signature_chunks
 
 MAXIMUM_SUFFIX = b"END-MAXIMUM-TEXT!"
@@ -16,19 +19,32 @@ MAXIMUM_SUFFIX = b"END-MAXIMUM-TEXT!"
 @pytest.mark.parametrize("message,case,decision", [
     (b"Login to example.app\nNonce: 123456", "login", "approve"),
     (b"", "empty", "approve"),
+    (b"\x12\x34", "binary", "approve"),
+    ("Żółw".encode("utf-8"), "utf8", "approve"),
+    (b"A\x00\xffB", "embedded_nul", "approve"),
+    (b"A\x00\xffB", "embedded_nul", "reject"),
+    (b"\n" * 33, "many_lines", "approve"),
+    (b"x" * 254 + "ż".encode("utf-8") + b"END", "split_utf8", "approve"),
     (b"-" + b"0123456789" * 6, "hyphen", "approve"),
     (b"_" + b"0123456789" * 6, "underscore", "approve"),
     (b" " + b"0123456789" * 6, "leading_space", "approve"),
     (b"header\n-" + b"0123456789" * 6, "after_lf", "approve"),
+    (None, "maximum_binary", "approve"),
     (b"0x1234", "literal_hex", "approve"),
     (b"\n" * 32 + b"END-BLANK!", "blank_lines", "approve"),
     (b" " * 900 + b"END-SPACES!", "spaces", "approve"),
     (b"Page content 0123456789. " * 12 + b"END OF MESSAGE", "long", "approve"),
     ((b"W" * 30 + b"\n") * 32 + b"END OF LINES", "newline_limit", "approve"),
-    (b"A" * (MAX_MESSAGE_LEN - len(MAXIMUM_SUFFIX)) + MAXIMUM_SUFFIX, "maximum", "approve"),
+    (None, "maximum", "approve"),
     (b"Login to example.app\nNonce: 123456", "login", "reject"),
 ])
-def test_personal_message_review(backend, scenario_navigator, monkeypatch, message, case, decision):
+def test_personal_message_review(backend, scenario_navigator, monkeypatch, message, case, decision, device):
+    limit = MAX_MESSAGE_LEN if device.is_nano else MAX_TOUCH_MESSAGE_LEN
+    if case == "maximum":
+        message = b"A" * (limit - len(MAXIMUM_SUFFIX)) + MAXIMUM_SUFFIX
+    elif case == "maximum_binary":
+        message = bytes(range(256)) * (limit // 256)
+    binary = case in {"binary", "utf8", "embedded_nul", "many_lines", "split_utf8", "maximum_binary"}
     client = BoilerplateCommandSender(backend)
     client.get_public_key(PATH)
     public_key = get_public_key_chunks(backend)
@@ -45,7 +61,8 @@ def test_personal_message_review(backend, scenario_navigator, monkeypatch, messa
         assert "More" not in texts
         screen_texts.extend(texts)
         for i, label in enumerate(texts):
-            if re.fullmatch(r"Message( \(\d+/\d+\))?", label):
+            if re.fullmatch(r"(Hex bytes|Message)( \(\d+/\d+\))?", label):
+                assert label.startswith("Hex bytes") == binary
                 lines = [t for t in texts[i + 1:] if t != "Reject" and not re.fullmatch(r"\d+ of \d+", t)]
                 pages.append("".join(lines))
                 break
@@ -53,17 +70,22 @@ def test_personal_message_review(backend, scenario_navigator, monkeypatch, messa
 
     monkeypatch.setattr(backend, "compare_screen_with_snapshot", capture_screen)
     if decision == "reject":
-        with pytest.raises(ExceptionRAPDU) as exc:
+        # Delay the denial check until Ragger has compared the final screens.
+        with monkeypatch.context() as policy:
             with client.sign_personal_message(PATH, message):
+                policy.setattr(backend, "raise_policy", RaisePolicy.RAISE_NOTHING)
                 scenario_navigator.review_reject(test_name=name)
-        assert exc.value.status == Errors.SW_DENY
+            assert client.get_async_response().status == Errors.SW_DENY
         with pytest.raises(ExceptionRAPDU) as exc:
             send_message(backend, p2=1)
         assert exc.value.status == Errors.SW_BAD_STATE
         return
     with client.sign_personal_message(PATH, message):
-        scenario_navigator.review_approve(test_name=name)
-    if case in {"hyphen", "underscore", "leading_space", "after_lf", "literal_hex", "maximum"}:
+        scenario_navigator.review_approve(test_name=name,
+                                          custom_screen_text="^Sign hex message$" if binary and device.is_nano else None)
+    if binary:
+        assert "".join(pages) == message.hex()
+    elif case in {"hyphen", "underscore", "leading_space", "after_lf", "literal_hex", "maximum"}:
         assert "".join(pages) == message.decode("ascii").replace("\n", "")
     # Signature chunks are bound to this command, not SIGN_TX.
     with pytest.raises(ExceptionRAPDU) as exc:
@@ -79,6 +101,9 @@ def test_personal_message_review(backend, scenario_navigator, monkeypatch, messa
     assert len(signature) == 4627
     assert ML_DSA_87.verify(public_key, digest, signature, ctx=SIGNING_CONTEXT)
     assert not ML_DSA_87.verify(public_key, digest, signature, ctx=b"")
+    if binary:
+        assert not ML_DSA_87.verify(public_key, personal_message_hash(message.hex().encode()), signature,
+                                    ctx=SIGNING_CONTEXT)
     for wrong_hash in (personal_message_hash(message + b"!"),
                        personal_message_hash(message, b"\x19Ethereum Signed Message:\n"),
                        keccak.new(digest_bits=256, data=message).digest()):
@@ -88,24 +113,16 @@ def test_personal_message_review(backend, scenario_navigator, monkeypatch, messa
     assert exc.value.status == Errors.SW_BAD_STATE
 
 
-@pytest.mark.parametrize("payload", [b"\0", b"\t", b"\r", b"\x19", b"\x1b", b"\x7f", b"\xff", "żółw".encode(), b"\n" * 33])
-def test_personal_message_rejects_unreviewable_text(backend, payload):
-    start_message(backend, len(payload))
-    with pytest.raises(ExceptionRAPDU) as exc:
-        send_message(backend, payload)
-    assert exc.value.status == Errors.SW_MESSAGE_INVALID
-    with pytest.raises(ExceptionRAPDU) as exc:
-        send_message(backend, b"x")
-    assert exc.value.status == Errors.SW_BAD_STATE
-
-
 @pytest.mark.parametrize("payload", [b"", b"\0", pack_derivation_path(PATH),
     pack_derivation_path(PATH) + b"\0" * 3,
     pack_derivation_path(PATH) + b"\0" * 5,
     pack_derivation_path("m/44'/60'/0'/0/0") + b"\0" * 4,
-    pack_derivation_path(PATH) + (MAX_MESSAGE_LEN + 1).to_bytes(4, "big"),
+    None,
     pack_derivation_path(PATH) + b"\xff" * 4])
-def test_personal_message_bad_start_aborts(backend, payload):
+def test_personal_message_bad_start_aborts(backend, payload, device):
+    if payload is None:
+        limit = MAX_MESSAGE_LEN if device.is_nano else MAX_TOUCH_MESSAGE_LEN
+        payload = pack_derivation_path(PATH) + (limit + 1).to_bytes(4, "big")
     start_message(backend, 1)
     with pytest.raises(ExceptionRAPDU) as exc:
         backend.exchange(cla=CLA, ins=InsType.SIGN_PERSONAL_MESSAGE, p1=0, p2=0, data=payload)

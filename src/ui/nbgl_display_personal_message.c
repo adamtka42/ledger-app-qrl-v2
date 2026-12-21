@@ -33,8 +33,9 @@ _Static_assert(FIRST_MESSAGE_PAIR + PERSONAL_MESSAGE_MAX_PARTS <= UINT8_MAX,
 /* The widest fragment label, used to measure pages. */
 #define STRINGIFY_(x) #x
 #define STRINGIFY(x)  STRINGIFY_(x)
-#define WIDEST_MESSAGE_LABEL \
-    "Message (" STRINGIFY(PERSONAL_MESSAGE_MAX_PARTS) "/" STRINGIFY(PERSONAL_MESSAGE_MAX_PARTS) ")"
+#define WIDEST_MESSAGE_LABEL                                           \
+    "Hex bytes (" STRINGIFY(PERSONAL_MESSAGE_MAX_PARTS) "/" STRINGIFY( \
+        PERSONAL_MESSAGE_MAX_PARTS) ")"
 _Static_assert(sizeof(WIDEST_MESSAGE_LABEL) <= sizeof(review_label), "fragment label does not fit");
 _Static_assert(sizeof(review_label) + sizeof(review_pair) <= 64,
                "personal-message review cache exceeds its RAM budget");
@@ -87,7 +88,7 @@ static nbgl_contentTagValue_t *get_review_pair(uint8_t index) {
     } else {
         size_t part = index - FIRST_MESSAGE_PAIR;
         size_t parts = message->review_parts;
-        const char *label = "Message";
+        const char *label = message->show_hex ? "Hex bytes" : "Message";
         snprintf(review_label,
                  sizeof(review_label),
                  "%s (%u/%u)",
@@ -146,9 +147,9 @@ int ui_display_personal_message(void) {
     nbgl_useCaseReview(TYPE_MESSAGE,
                        &list,
                        &ICON_APP_BOILERPLATE,
-                       "Review message",
+                       message->show_hex ? "Review hex message" : "Review message",
                        NULL,
-                       "Sign message",
+                       message->show_hex ? "Sign hex message" : "Sign message",
                        review_choice);
     return 0;
 }
