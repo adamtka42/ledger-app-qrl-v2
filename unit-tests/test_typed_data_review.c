@@ -18,6 +18,8 @@
 #include "sw.h"
 
 global_ctx_t G_context;
+const internal_storage_t N_storage_real = {0};
+static internal_storage_t storage;
 const uint8_t C_app_qrl_64px = 0;
 const uint8_t C_app_qrl_14px = 0;
 static const nbgl_contentTagValueList_t *review;
@@ -27,6 +29,7 @@ static uint16_t expected_error, response;
 static bool layout_failure;
 
 void *test_pic(const void *address) {
+    if (address == &N_storage_real) return &storage;
     return (void *) address;
 }
 
@@ -215,6 +218,7 @@ static void test_review_roundtrip(void **state) {
         assert_true(typed_data_session_finish(session, page_length()));
         G_context.req_type = CONFIRM_TYPED_DATA;
         G_context.state = STATE_PARSED;
+        storage.display_tx_hash = 0;
         assert_int_equal(ui_display_typed_data(), 0);
         assert_non_null(review);
         assert_memory_equal(session->digest, whole.digest, sizeof(whole.digest));
@@ -222,6 +226,18 @@ static void test_review_roundtrip(void **state) {
         assert_int_equal(review->nbPairs, extra + session->pair_count);
         assert_string_equal(review->pairs[0].item, "Sign with");
         assert_int_equal(strlen(review->pairs[0].value), 1 + 2 * ADDRESS_SIZE);
+        storage.display_tx_hash = 1;
+        assert_int_equal(ui_display_typed_data(), 0);
+        assert_int_equal(review->nbPairs, extra + session->pair_count + 1);
+        const nbgl_contentTagValue_t *last = &review->pairs[review->nbPairs - 1];
+        assert_string_equal(last->item, "Data hash");
+        assert_true(last->forcePageStart);
+        char expected_hash[65];
+        for (size_t i = 0; i < sizeof(whole.digest); ++i) {
+            snprintf(expected_hash + 2 * i, 3, "%02x", whole.digest[i]);
+        }
+        assert_string_equal(last->value, expected_hash);
+        storage.display_tx_hash = 0;
         size_t next = 0;
         for (size_t field = 0; field < whole.pair_count; field++) {
             const char *label = whole.review + whole.pairs[field].label;
@@ -327,6 +343,31 @@ static void test_schema_account_is_distinct_from_signer(void **state) {
     reset_request_context();
 }
 
+static void test_maximum_review_with_hash(void **state) {
+    (void) state;
+    reset_request_context();
+    typed_data_session_t *session = &G_context.typed_data;
+    assert_true(typed_data_session_init(session, TYPED_DATA_HEADER_LEN));
+    /* Model a full set of fragments with neither optional domain field. */
+    session->pair_count = TYPED_DATA_MAX_PAIRS;
+    session->finished = true;
+    storage.display_tx_hash = 1;
+    G_context.req_type = CONFIRM_TYPED_DATA;
+    G_context.state = STATE_PARSED;
+    review = NULL;
+    assert_int_equal(ui_display_typed_data(), 0);
+    assert_non_null(review);
+    assert_int_equal(review->nbPairs, TYPED_DATA_MAX_PAIRS + 5);
+    assert_string_equal(review->pairs[2].value, "Not specified");
+    assert_string_equal(review->pairs[3].value, "Not specified");
+    const nbgl_contentTagValue_t *last = &review->pairs[review->nbPairs - 1];
+    assert_string_equal(last->item, "Data hash");
+    assert_string_equal(last->value,
+                        "0000000000000000000000000000000000000000000000000000000000000000");
+    storage.display_tx_hash = 0;
+    reset_request_context();
+}
+
 static void test_label_length_boundary(void **state) {
     (void) state;
     /* 39 bytes plus " (64/64)" and NUL exactly fills the 48-byte title. */
@@ -397,6 +438,7 @@ int main(void) {
         cmocka_unit_test(test_review_roundtrip),
         cmocka_unit_test(test_layout_rejection_restores_text),
         cmocka_unit_test(test_schema_account_is_distinct_from_signer),
+        cmocka_unit_test(test_maximum_review_with_hash),
         cmocka_unit_test(test_label_length_boundary),
         cmocka_unit_test(test_preparation_errors_restore_menu),
     };

@@ -351,6 +351,9 @@ shown in full. The app measures fragments to fit one review page on each device,
 without an optional More view or automatic value pagination on Nano.
 Empty structs/arrays remain visible;
 text/bytes include their byte length. All fragments are regular review pages.
+With the **Transaction hash** setting enabled, a final **Data hash** row shows
+the exact 32-byte digest used for signing in lowercase hex. This device-generated
+row is additional to the 64 field pairs and never replaces a field.
 Definitions and domain names originate from the host; review does not attest a
 dApp's identity or enforce the permissions described by a message.
 

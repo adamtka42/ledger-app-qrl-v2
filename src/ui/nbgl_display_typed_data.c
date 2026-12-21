@@ -1,9 +1,11 @@
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "os.h"
 #include "cx.h"
 #include "display.h"
+#include "review_hex.h"
 #include "address.h"
 #include "globals.h"
 #include "request_context.h"
@@ -88,18 +90,26 @@ static void review_choice(bool confirm) {
         nbgl_useCaseStatus("Message signing failed", false, ui_menu_main);
 }
 
-/* Sign with and Primary type, then Chain ID and Verifying contract when unspecified. */
-enum { MAX_DEVICE_PAIRS = 4 };
+/* Sign with, Primary type, optional Chain ID, Verifying contract and Data hash. */
+enum { MAX_DEVICE_PAIRS = 5 };
 
 /* Release the pair array before calling any code that derives/signs a key. */
-__attribute__((noinline)) static bool prepare_pairs(const typed_data_session_t *data) {
-    nbgl_contentTagValue_t pairs[MAX_DEVICE_PAIRS + TYPED_DATA_MAX_PAIRS];
-    _Static_assert(sizeof(pairs) <= TYPED_DATA_UI_BYTES,
-                   "NBGL descriptors exceed temporary storage");
+__attribute__((noinline)) static bool prepare_pairs(typed_data_session_t *data) {
+    /* Keep the optional text in the same NVM allocation as the descriptors. */
+    typedef struct {
+        nbgl_contentTagValue_t pairs[MAX_DEVICE_PAIRS + TYPED_DATA_MAX_PAIRS];
+        char digest_hex[2 * sizeof(data->digest) + 1];
+    } review_ui_t;
+    review_ui_t ui;
+    nbgl_contentTagValue_t *pairs = ui.pairs;
+    _Static_assert(sizeof(ui) <= TYPED_DATA_UI_BYTES, "NBGL descriptors exceed temporary storage");
     _Static_assert(MAX_DEVICE_PAIRS + TYPED_DATA_MAX_PAIRS <= UINT8_MAX,
                    "review pair index must fit NBGL");
     const char *review = typed_data_review();
-    memset(pairs, 0, sizeof(pairs));
+    const bool show_hash = N_storage.display_tx_hash;
+    const size_t extra = 2u + !data->has_chain_id + !data->has_verifying_contract + show_hash;
+    if (data->pair_count > TYPED_DATA_MAX_PAIRS || extra > MAX_DEVICE_PAIRS) return false;
+    memset(&ui, 0, sizeof(ui));
     memset(&list, 0, sizeof(list));
     size_t count = 0;
     /* Schema identifiers cannot contain the space in this device-owned label. */
@@ -120,7 +130,15 @@ __attribute__((noinline)) static bool prepare_pairs(const typed_data_session_t *
         pairs[count].value = review + data->pairs[i].value;
         pairs[count++].forcePageStart = true;
     }
-    if (!typed_data_store_ui(pairs, count * sizeof(pairs[0]))) return false;
+    if (show_hash) {
+        bytes_to_lower_hex(data->digest, sizeof(data->digest), ui.digest_hex);
+        pairs[count].item = "Data hash";
+        pairs[count].value = (const char *) typed_data_ui() + offsetof(review_ui_t, digest_hex);
+        pairs[count++].forcePageStart = true;
+    }
+    size_t bytes = show_hash ? offsetof(review_ui_t, digest_hex) + sizeof(ui.digest_hex)
+                             : count * sizeof(pairs[0]);
+    if (!typed_data_store_ui(&ui, bytes)) return false;
     list.pairs = typed_data_ui();
     list.nbPairs = count;
     list.wrapping = true;

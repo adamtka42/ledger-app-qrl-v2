@@ -6,6 +6,7 @@ import pytest
 from dilithium_py.ml_dsa import ML_DSA_87
 from ragger.bip import pack_derivation_path
 from ragger.error import ExceptionRAPDU
+from ragger.navigator import NavIns, NavInsID
 
 from application_client.boilerplate_command_sender import BoilerplateCommandSender, CLA, InsType, Errors
 from application_client.personal_message import personal_message_hash
@@ -13,6 +14,24 @@ from application_client.transaction_helpers import SIGNING_CONTEXT, get_public_k
 from application_client.typed_data import (
     DOMAIN_TYPE, MAX_PAYLOAD, PATH, encode_typed_data, permission_example, typed_data_hash, wide_example,
 )
+
+
+def enable_settings(backend, device, navigator, *settings):
+    if device.is_nano:
+        for text in ("App settings", *settings, "Back"):
+            navigator.navigate_until_text(NavInsID.RIGHT_CLICK, [NavInsID.BOTH_CLICK],
+                                          text=text, screen_change_before_first_instruction=False)
+        return
+    navigator.navigate([NavInsID.USE_CASE_HOME_SETTINGS], screen_change_before_first_instruction=False)
+    for text in settings:
+        navigator.navigate_until_text(NavInsID.USE_CASE_SETTINGS_NEXT, [], text=text,
+                                      screen_change_before_first_instruction=False)
+        row = next(event for event in backend.get_current_screen_content()["events"]
+                   if event.get("text") == text)
+        navigator.navigate([NavIns(NavInsID.TOUCH, (200, row["y"] + 5))],
+                           screen_change_before_first_instruction=False)
+    navigator.navigate([NavInsID.USE_CASE_SETTINGS_MULTI_PAGE_EXIT],
+                       screen_change_before_first_instruction=False)
 
 
 def nested_example():
@@ -115,13 +134,15 @@ def send(backend, data=b"", *, p1=2, p2=0):
 
 
 @pytest.mark.parametrize("sample,decision", [
-    ("permission", "approve"), ("wide", "approve"), ("nested", "approve"),
+    ("hash", "approve"), ("permission", "approve"), ("wide", "approve"), ("nested", "approve"),
     ("arrays", "approve"), ("long", "approve"), ("deep", "approve"),
     ("account_field", "approve"), ("identifiers", "approve"),
     ("negative", "approve"), ("permission", "reject"),
 ])
-def test_typed_data_review(backend, scenario_navigator, monkeypatch, sample, decision):
-    doc = {"permission": permission_example, "wide": wide_example, "nested": nested_example,
+def test_typed_data_review(backend, device, navigator, scenario_navigator, monkeypatch, sample, decision):
+    if sample == "hash":
+        enable_settings(backend, device, navigator, "Transaction hash")
+    doc = {"hash": permission_example, "permission": permission_example, "wide": wide_example, "nested": nested_example,
            "arrays": array_example, "long": long_example, "deep": deep_example,
            "account_field": account_field_example, "identifiers": identifier_example,
            "negative": negative_example}[sample]()
@@ -163,6 +184,12 @@ def test_typed_data_review(backend, scenario_navigator, monkeypatch, sample, dec
         return
     with client.sign_typed_data(PATH, payload):
         scenario_navigator.review_approve(test_name=name)
+    if sample == "hash":
+        assert "Data hash" in "".join(screen_texts)
+        assert typed_data_hash(doc).hex() in "".join(text for text in screen_texts
+                                                    if re.fullmatch(r"[a-f0-9]+", text))
+    else:
+        assert "Data hash" not in "".join(screen_texts)
     if sample == "account_field":
         assert any(re.fullmatch(r"Sign with(?: \(\d+/\d+\))?", text) for text in screen_texts)
         assert any(re.fullmatch(r"Account(?: \(\d+/\d+\))?", text) for text in screen_texts)

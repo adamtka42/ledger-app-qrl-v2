@@ -131,7 +131,7 @@ void ui_menu_main(void) {
 
     switches[TX_HASH_SWITCH_ID].initState = (nbgl_state_t) N_storage.display_tx_hash;
     switches[TX_HASH_SWITCH_ID].text = "Transaction hash";
-    switches[TX_HASH_SWITCH_ID].subText = "Always display the transaction hash";
+    switches[TX_HASH_SWITCH_ID].subText = "Show tx and typed data hashes";
     switches[TX_HASH_SWITCH_ID].token = TX_HASH_SWITCH_TOKEN;
 #ifdef HAVE_PIEZO_SOUND
     switches[TX_HASH_SWITCH_ID].tuneId = TUNE_TAP_CASUAL;
