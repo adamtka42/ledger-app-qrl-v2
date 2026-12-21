@@ -124,6 +124,41 @@ endif
 DEFINES += TOKEN_METADATA_TEST_KEY
 endif
 
+# Optional QNS attestation authority; independent of the token issuer.
+QNS_NAME_TEST_PUBLIC_KEY := 046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5
+ifneq ($(QNS_NAME_PUBLIC_KEY),)
+ifeq ($(QNS_NAME_TEST_KEY),1)
+$(error Select either QNS_NAME_PUBLIC_KEY or QNS_NAME_TEST_KEY)
+endif
+# Lower-case the value, then strip every hex digit: anything left is not hex.
+qns_key := $(subst A,a,$(subst B,b,$(subst C,c,$(subst D,d,$(subst E,e,$(subst F,f,$(QNS_NAME_PUBLIC_KEY)))))))
+qns_key_rest := $(qns_key)
+$(foreach c,0 1 2 3 4 5 6 7 8 9 a b c d e f,$(eval qns_key_rest := $$(subst $(c),,$$(qns_key_rest))))
+ifneq ($(qns_key_rest),)
+$(error QNS_NAME_PUBLIC_KEY must contain only hex digits, without a 0x prefix)
+endif
+# Only hex digits remain, so the value is safe to hand to the shell.
+ifneq ($(shell printf '%s' '$(qns_key)' | grep -Ecx '04[0-9a-f]{128}'),1)
+$(error QNS_NAME_PUBLIC_KEY must be 130 hex characters starting with 04 (uncompressed SEC1 P-256 key))
+endif
+ifeq ($(qns_key),$(QNS_NAME_TEST_PUBLIC_KEY))
+$(error QNS_NAME_PUBLIC_KEY is the public test authority; use DEBUG=1 QNS_NAME_TEST_KEY=1 instead)
+endif
+# Python's standard library checks coordinate ranges and the P-256 equation.
+# The hex-only validation above keeps the shell argument safe.
+qns_key_bytes := $(shell python3 tools/token_metadata_key.py '$(qns_key)')
+ifeq ($(qns_key_bytes),)
+$(error QNS_NAME_PUBLIC_KEY validation failed; a valid P-256 point and Python 3 are required)
+endif
+DEFINES += QNS_NAME_PUBLIC_KEY_BYTES=$(qns_key_bytes)
+endif
+ifeq ($(QNS_NAME_TEST_KEY),1)
+ifneq ($(DEBUG),1)
+$(error QNS_NAME_TEST_KEY=1 requires DEBUG=1; never use it for release builds)
+endif
+DEFINES += QNS_NAME_TEST_KEY
+endif
+
 ########################################
 #     Application custom permissions   #
 ########################################

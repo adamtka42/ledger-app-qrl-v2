@@ -154,3 +154,7 @@ Register a name/address/network binding on the device, store its HMAC receipt in
 the wallet, and show the name alongside the full native/token recipient or
 spender address. Contacts need no external issuer and do not grant spending
 permissions. See [CONTACTS.md](doc/CONTACTS.md) for the APDUs, lifetime and manual demo.
+
+Issuer-authenticated `.qrl` names use a separately configured authority and a
+per-session challenge; see [QNS names](doc/TRUSTED_NAMES.md) and
+[the manual example](examples/trusted_name.py).

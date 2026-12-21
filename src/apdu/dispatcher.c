@@ -33,6 +33,7 @@
 #include "sign_tx.h"
 #include "provide_token_metadata.h"
 #include "contact_commands.h"
+#include "trusted_name_commands.h"
 
 int apdu_dispatcher(const command_t *cmd) {
     LEDGER_ASSERT(cmd != NULL, "NULL cmd");
@@ -77,6 +78,10 @@ int apdu_dispatcher(const command_t *cmd) {
             buf.offset = 0;
 
             return handler_get_public_key(&buf, (bool) cmd->p1);
+        case GET_NAME_CHALLENGE:
+            return handler_get_name_challenge(cmd->data, cmd->lc, cmd->p1, cmd->p2);
+        case PROVIDE_TRUSTED_NAME:
+            return handler_provide_trusted_name(cmd->data, cmd->lc, cmd->p1, cmd->p2);
         case REGISTER_CONTACT:
             return handler_register_contact(cmd->data, cmd->lc, cmd->p1, cmd->p2);
         case PROVIDE_CONTACT:

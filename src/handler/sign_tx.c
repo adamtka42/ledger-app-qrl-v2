@@ -68,6 +68,7 @@ static int receive_tx_part(buffer_t *cdata, uint8_t p1) {
     if (G_context.req_type != CONFIRM_TRANSACTION || G_context.state != STATE_RECEIVING) {
         return abort_sign_tx(SW_BAD_STATE);
     }
+    if (G_context.tx_info.name_challenge_pending) return abort_sign_tx(SW_BAD_STATE);
     if (cdata->offset >= cdata->size) {
         return abort_sign_tx(SW_WRONG_DATA_LENGTH);
     }

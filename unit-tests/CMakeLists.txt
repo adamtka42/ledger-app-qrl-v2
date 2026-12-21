@@ -143,3 +143,25 @@ add_test(test_contact_session test_contact_session)
 
 add_test(NAME test_contact_client
          COMMAND ${TOKEN_METADATA_TEST_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_contact_client.py)
+
+add_executable(test_signed_metadata test_signed_metadata.c ../src/signed_metadata.c)
+target_include_directories(test_signed_metadata BEFORE PRIVATE mocks/metadata)
+target_link_libraries(test_signed_metadata PRIVATE cmocka gcov)
+add_test(test_signed_metadata test_signed_metadata)
+
+add_library(trusted_name ../src/trusted_name.c)
+target_link_libraries(trusted_name PUBLIC trusted_contact)
+add_executable(test_trusted_name test_trusted_name.c)
+target_link_libraries(test_trusted_name PRIVATE trusted_name cmocka gcov)
+add_test(test_trusted_name test_trusted_name)
+add_test(NAME test_qns_name_key
+         COMMAND ${TOKEN_METADATA_TEST_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_qns_name_key.py)
+
+foreach(profile test_key no_issuer)
+  add_executable(test_trusted_name_session_${profile} test_trusted_name_session.c
+      ../src/handler/trusted_name_commands.c ../src/helper/request_context.c)
+  target_include_directories(test_trusted_name_session_${profile} BEFORE PRIVATE mocks ../src/handler ../src/helper)
+  target_link_libraries(test_trusted_name_session_${profile} PRIVATE trusted_name cmocka gcov)
+  add_test(test_trusted_name_session_${profile} test_trusted_name_session_${profile})
+endforeach()
+target_compile_definitions(test_trusted_name_session_test_key PRIVATE QNS_NAME_TEST_KEY)

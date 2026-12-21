@@ -24,6 +24,7 @@ static uint16_t status;
 static unsigned seed_wipes, derives, reviews, homes;
 static void (*review_callback)(bool);
 static const char *status_text;
+static const char *expected_name;
 static bool status_success;
 enum { OK, DERIVE_FAIL, HMAC_FAIL, ADDRESS_FAIL, DECIMAL_FAIL };
 static int fault;
@@ -114,7 +115,7 @@ void nbgl_useCaseReviewLight(int type,
     assert_string_equal(finish, "Trust contact");
     assert_int_equal(pairs->nbPairs, 3);
     assert_string_equal(pairs->pairs[0].item, "Name");
-    assert_string_equal(pairs->pairs[0].value, "Alice");
+    assert_string_equal(pairs->pairs[0].value, expected_name);
     assert_string_equal(pairs->pairs[1].item, "Address");
     char expected_address[130];
     expected_address[0] = 'Q';
@@ -146,6 +147,7 @@ static void init(void) {
     reply_len = 0;
     seed_wipes = derives = reviews = homes = 0;
     status_text = NULL;
+    expected_name = "Alice";
     review_callback = NULL;
 }
 static void receiving(void) {
@@ -266,10 +268,84 @@ static void test_parameters(void **unused) {
     for (size_t i = 0; i < sizeof(a); i++) assert_int_equal(a[i], 0);
     assert_false(contact_make_proof(NULL, NULL));
 }
+static void set_name(const char *name) {
+    const size_t n = strlen(name);
+    assert_true(n <= CONTACT_NAME_MAX);
+    memset(data + CONTACT_BODY_FIXED_LEN, 0, CONTACT_NAME_MAX);
+    data[CONTACT_BODY_FIXED_LEN - 1] = n;
+    memcpy(data + CONTACT_BODY_FIXED_LEN, name, n);
+    len = CONTACT_BODY_FIXED_LEN + n;
+    expected_name = name;
+}
+
+static void test_reserved_qns_suffix(void **unused) {
+    (void) unused;
+    for (unsigned variant = 0; variant < 10; variant++) {
+        char name[CONTACT_NAME_MAX + 1] = "binance.qrl";
+        if (variant < 8) {
+            for (size_t i = 0; i < 3; i++) {
+                if (variant & (1u << i)) name[8 + i] -= 'a' - 'A';
+            }
+        } else {
+            strcpy(name, variant == 8 ? "a.qrl" : "abcdefghijklmnopqrst.qrl");
+        }
+        init();
+        set_name(name);
+        // The shared codec still accepts this body for the QNS path.
+        trusted_contact_t parsed;
+        assert_true(trusted_contact_parse(data, len, &parsed));
+        assert_false(parsed.verified);
+        storage.is_sending_signature = 1;
+        handler_register_contact(data, len, 0, 0);
+        assert_int_equal(status, SW_CONTACT_INVALID);
+        assert_int_equal(reviews, 0);
+        assert_int_equal(derives, 0);
+        assert_reset();
+
+        // The exact proof the mocked authenticator would produce. A previous
+        // approval must not bypass the new personal-contact namespace policy.
+        init();
+        set_name(name);
+        for (size_t i = 0; i < CONTACT_PROOF_LEN; i++) data[len + i] = 0xa5 ^ i;
+        receiving();
+        storage.is_sending_signature = 1;
+        handler_provide_contact(data, len + CONTACT_PROOF_LEN, 0, 0);
+        assert_int_equal(status, SW_CONTACT_INVALID);
+        assert_int_equal(derives, 0);  // Rejected before deriving the HMAC key.
+        assert_int_equal(seed_wipes, 0);
+        assert_reset();
+    }
+}
+
+static void test_nonreserved_names(void **unused) {
+    (void) unused;
+    const char *names[] = {"QRL", "binance.qrl.wallet", "binance.qrlx", "binance.QRL2"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        init();
+        set_name(names[i]);
+        handler_register_contact(data, len, 0, 0);
+        assert_int_equal(reviews, 1);
+        review_callback(true);
+        assert_int_equal(status, SW_OK);
+        assert_int_equal(reply_len, CONTACT_PROOF_LEN);
+        assert_reset();
+        // Normal HMAC receipts remain accepted by the provisioning path too.
+        for (size_t j = 0; j < CONTACT_PROOF_LEN; j++) data[len + j] = 0xa5 ^ j;
+        receiving();
+        handler_provide_contact(data, len + CONTACT_PROOF_LEN, 0, 0);
+        assert_int_equal(status, SW_OK);
+        assert_true(G_context.tx_info.contact.verified);
+        assert_false(G_context.tx_info.contact.qns);
+        assert_string_equal(G_context.tx_info.contact.name, names[i]);
+    }
+}
+
 int main(void) {
     const struct CMUnitTest tests[] = {cmocka_unit_test(test_approval_and_rejection),
                                        cmocka_unit_test(test_failures),
                                        cmocka_unit_test(test_provisioning),
-                                       cmocka_unit_test(test_parameters)};
+                                       cmocka_unit_test(test_parameters),
+                                       cmocka_unit_test(test_reserved_qns_suffix),
+                                       cmocka_unit_test(test_nonreserved_names)};
     return cmocka_run_group_tests(tests, NULL, NULL);
 }

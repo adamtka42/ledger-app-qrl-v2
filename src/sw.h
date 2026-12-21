@@ -85,3 +85,20 @@
  * Status word for a failure to derive or compute contact authentication material.
  */
 #define SW_CONTACT_AUTH_FAIL 0xB009
+
+/**
+ * Malformed issuer-signed QNS name, challenge or signature encoding.
+ */
+#define SW_TRUSTED_NAME_INVALID 0x6A93
+/**
+ * QNS issuer signature or transaction-session challenge does not match.
+ */
+#define SW_TRUSTED_NAME_UNTRUSTED 0x6A94
+/**
+ * No trusted QNS name issuer configured in this build.
+ */
+#define SW_TRUSTED_NAME_NO_ISSUER 0x6A95
+/**
+ * Failed to generate the QNS session challenge.
+ */
+#define SW_NAME_CHALLENGE_FAIL 0xB00A

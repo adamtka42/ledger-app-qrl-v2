@@ -30,7 +30,11 @@ def exchange(url, ins, data=b"", *, p1=0, p2=0):
         reasons = {"6a90": "Invalid contact format", "6a91": "Contact proof authentication failed",
                    "6a92": "Contact target/network mismatch", "b009": "Contact authentication error",
                    "6985": "Rejected or blind signing required", "6a88": "No token issuer configured",
-                   "6901": "The app is busy; finish the current review first"}
+                   "6901": "The app is busy; finish the current review first",
+                   "6a93": "Invalid QNS attestation format",
+                   "6a94": "QNS issuer signature or session challenge mismatch",
+                   "6a95": "No QNS issuer configured; use QNS_NAME_PUBLIC_KEY or DEBUG=1 QNS_NAME_TEST_KEY=1",
+                   "b00a": "Failed to generate the QNS session challenge"}
         raise RuntimeError(f"APDU {status}: {reasons.get(status, 'Request failed')}")
     return reply[:-2]
 

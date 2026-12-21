@@ -120,8 +120,10 @@ void nbgl_useCaseReview(int type,
     }
     if (contact) {
         const size_t index = transfer_from ? 4 : 3;
-        assert_string_equal(pairs->pairs[index].item, "To contact");
-        assert_string_equal(pairs->pairs[index].value, "Alice");
+        assert_string_equal(pairs->pairs[index].item,
+                            G_context.tx_info.contact.qns ? "To QNS name" : "To contact");
+        assert_string_equal(pairs->pairs[index].value,
+                            G_context.tx_info.contact.qns ? "alice.qrl" : "Alice");
         // The full address is still a separate mandatory row immediately before its name.
         assert_int_equal(strlen(pairs->pairs[index - 1].value), 129);
     }
@@ -388,12 +390,12 @@ static void test_transfer_from_review(void **state) {
 
 static void test_contact_review_and_mismatch(void **unused) {
     (void) unused;
-    for (unsigned kind = 0; kind < 2; kind++) {
+    for (unsigned kind = 0; kind < 4; kind++) {
         for (unsigned bad = 0; bad < 3; bad++) {
             start_session(NO_FAULT, 0);
             zond_tx_t *tx = &G_context.tx_info.tx_data;
             token_call_t *call = &G_context.tx_info.token_call;
-            if (kind) {
+            if (kind & 1) {
                 call->kind = TOKEN_CALL_TRANSFER_FROM;
                 memset(call->source, 0x33, ADDRESS_SIZE);
                 memset(call->target, 0x44, ADDRESS_SIZE);
@@ -405,9 +407,10 @@ static void test_contact_review_and_mismatch(void **unused) {
             }
             trusted_contact_t *c = &G_context.tx_info.contact;
             c->verified = true;
+            c->qns = (kind & 2) != 0;
             c->chain_id[31] = 1;
-            memcpy(c->address, kind ? call->target : tx->to, ADDRESS_SIZE);
-            strcpy(c->name, "Alice");
+            memcpy(c->address, (kind & 1) ? call->target : tx->to, ADDRESS_SIZE);
+            strcpy(c->name, c->qns ? "alice.qrl" : "Alice");
             if (bad == 1) c->address[63] ^= 1;
             if (bad == 2) c->chain_id[0] = 1;
             ui_display_transaction_bs_choice(false, tx);

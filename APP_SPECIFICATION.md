@@ -333,7 +333,20 @@ The app verifies the receipt and matches it to the displayed recipient/spender;
 a mismatch aborts. The full address remains visible, and a contact never bypasses
 transaction approval or blind-signing policy. V1 provides personal labels, not ENS
 resolution or issuer-verified identity, and has no on-device database/revocation.
+The `.qrl` suffix is reserved case-insensitively for issuer-authenticated names;
+both personal-contact commands reject it with `6A90`, including old HMAC receipts.
 See [CONTACTS.md](doc/CONTACTS.md) for the wire format, lifetime, errors and demo.
+
+### QNS trusted names
+
+`GET_NAME_CHALLENGE` (`E0 11 00 00`, empty data) returns a 32-byte challenge for
+an open SIGN_TX session before any transaction bytes. `PROVIDE_TRUSTED_NAME`
+(`E0 12 00 00`) authenticates an issuer-signed `.qrl` name bound to that challenge,
+the full Chain ID and reviewed target address. The issuer public key is compiled
+from `QNS_NAME_PUBLIC_KEY`; no configured issuer returns `6A95`. Personal contacts
+and signed QNS names are mutually exclusive within a session. Failed provisioning
+aborts the request; names never bypass signing policy. See
+[TRUSTED_NAMES.md](doc/TRUSTED_NAMES.md) for exact wire format, limits and build options.
 
 ## Status Words
 
@@ -350,6 +363,9 @@ The following standard Status Words are returned for all APDUs.
 |   6A90   | SW_CONTACT_INVALID         | Invalid contact format, network or name                |
 |   6A91   | SW_CONTACT_UNTRUSTED       | Contact proof authentication failed                   |
 |   6A92   | SW_CONTACT_MISMATCH       | Contact does not match the reviewed target/network     |
+|   6A93   | SW_TRUSTED_NAME_INVALID     | Malformed QNS name attestation                        |
+|   6A94   | SW_TRUSTED_NAME_UNTRUSTED   | QNS signature or challenge mismatch                   |
+|   6A95   | SW_TRUSTED_NAME_NO_ISSUER   | No QNS authority configured                           |
 |   6D00   | SW_INS_NOT_SUPPORTED        | No command exists with INS                            |
 |   6E00   | SW_CLA_NOT_SUPPORTED        | Bad CLA used for this application                     |
 |   B000   | SW_WRONG_RESPONSE_LENGTH    | Wrong response length (buffer size problem)           |
@@ -361,4 +377,5 @@ The following standard Status Words are returned for all APDUs.
 |   B007   | SW_BAD_STATE                | Security issue with bad state                         |
 |   B008   | SW_SIGNATURE_FAIL           | Signature of raw transaction failed                   |
 |   B009   | SW_CONTACT_AUTH_FAIL       | Contact key derivation or HMAC computation failed      |
+|   B00A   | SW_NAME_CHALLENGE_FAIL      | QNS challenge generation failed                       |
 |   9000   | OK                          | Success                                               |

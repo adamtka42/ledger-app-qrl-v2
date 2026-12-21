@@ -17,6 +17,7 @@ typedef struct {
     uint8_t address[ADDRESS_LENGTH];
     char name[CONTACT_NAME_MAX + 1];
     bool verified;
+    bool qns;  // Issuer-authenticated .qrl name, never set by personal contact parsing.
 } trusted_contact_t;
 
 _Static_assert(sizeof(trusted_contact_t) <= 128, "Contact cache must remain bounded");
