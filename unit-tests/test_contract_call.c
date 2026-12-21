@@ -48,7 +48,7 @@ static void test_parse_bounds(void **state) {
         size_t offset;
         uint8_t value;
     } mutations[] = {
-        {0, 2},
+        {0, 3},
         {32, 0},
         {101, 0},
         {101, 25},

@@ -68,3 +68,9 @@ Just execute in `unit-tests` folder
 ```
 
 it will output `coverage.total` and `coverage/` folder with HTML details (in `coverage/index.html`).
+
+`test_contract_formats` checks V2 parser limits, token-address/network binding,
+exact amount formatting, enum codes/captions and UTC calendar boundaries.
+Functional coverage is in `tests/test_contract_formats_cmd.py`; build with both
+`TOKEN_METADATA_TEST_KEY=1` and `CONTRACT_DESCRIPTOR_TEST_KEY=1` plus `DEBUG=1`.
+The ordinary V1 tests and snapshots remain unchanged.

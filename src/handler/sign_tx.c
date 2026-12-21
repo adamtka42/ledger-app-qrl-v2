@@ -104,10 +104,13 @@ static int receive_tx_part(buffer_t *cdata, uint8_t p1) {
     G_context.state = STATE_PARSED;
 
     zond_tx_t *tx = &G_context.tx_info.tx_data;
-    bool token =
-        token_call_prepare(tx, &G_context.tx_info.token_metadata, &G_context.tx_info.token_call);
     const contract_descriptor_t *descriptor = &G_context.tx_info.contract_descriptor;
-    G_context.tx_info.contract_call = contract_call_matches(tx, descriptor);
+    bool token =
+        !descriptor->verified &&
+        token_call_prepare(tx, &G_context.tx_info.token_metadata, &G_context.tx_info.token_call);
+    G_context.tx_info.contract_call =
+        contract_call_matches(tx, descriptor) &&
+        contract_call_metadata_matches(tx, descriptor, &G_context.tx_info.token_metadata);
     if (descriptor->verified && !G_context.tx_info.contract_call) {
         return abort_sign_tx(SW_CONTRACT_CALL_MISMATCH);
     }

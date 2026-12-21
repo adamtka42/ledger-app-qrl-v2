@@ -3,11 +3,13 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "signed_payload.h"
 
 /* Bounded workspace for the supported metadata profiles. Callers assert that
  * their domain and body limits fit, and retain their own smaller profile limit. */
 #define SIGNED_METADATA_MAX_DOMAIN_LEN 32u
-#define SIGNED_METADATA_MAX_BODY_LEN   169u
+/* One short APDU must leave room for the longest supported DER signature. */
+#define SIGNED_METADATA_MAX_BODY_LEN   (UINT8_MAX - DER_ECDSA_SIG_MAX_LEN)
 #define SIGNED_METADATA_PUBLIC_KEY_LEN 65u
 
 /* INSECURE public test authority for builds with a *_TEST_KEY option: the P-256

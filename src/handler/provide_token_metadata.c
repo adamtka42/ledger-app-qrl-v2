@@ -6,6 +6,7 @@
 #include "io.h"
 #include "sw.h"
 #include "token_call.h"
+#include "contract_call.h"
 
 #if defined(TOKEN_METADATA_TEST_KEY) && defined(TOKEN_METADATA_PUBLIC_KEY_BYTES)
 #error "Select either TOKEN_METADATA_PUBLIC_KEY or TOKEN_METADATA_TEST_KEY"
@@ -61,7 +62,9 @@ static int abort_metadata(uint16_t sw) {
 int handler_provide_token_metadata(const uint8_t *data, size_t len, uint8_t p1, uint8_t p2) {
     if (p1 != 0 || p2 != 0) return abort_metadata(SW_WRONG_P1P2);
     if (G_context.req_type != CONFIRM_TRANSACTION || G_context.state != STATE_RECEIVING ||
-        G_context.tx_info.stream.total_len != 0 || G_context.tx_info.contract_descriptor.verified)
+        G_context.tx_info.stream.total_len != 0 ||
+        (G_context.tx_info.contract_descriptor.verified &&
+         !contract_descriptor_uses_token(&G_context.tx_info.contract_descriptor)))
         return abort_metadata(SW_BAD_STATE);
 
     token_metadata_t *metadata = &G_context.tx_info.token_metadata;

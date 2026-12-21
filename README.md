@@ -147,3 +147,6 @@ would remove this trade-off rather than shrink it. We are tracking Ledger's SDK
 development and will upgrade this app as we are able.  Likewise, as we stress-test
 the app, we may find further optimisations that reduce writes or be better placed
 to estimate a "you get N signatures" number.
+
+Contract descriptor V2 adds token amount, UTC date and enum formatting; see
+[CONTRACT_FORMATS.md](doc/CONTRACT_FORMATS.md) and [the manual demo](examples/contract_formats.py).
